@@ -19,8 +19,8 @@ This repository is a restructured copy of `multilingual-safety` at commit `ccb43
 
 ## Run on Google Colab
 
-1. Put this repository where Colab can clone it (for example a GitHub repository), and set `REPO_URL` in the notebook's setup cell. For a private repository, also add a `GITHUB_TOKEN` secret (read-only).
-2. Open `notebooks/spirit_colab.ipynb` in Colab (*File → Open notebook → GitHub*, or *Upload*).
+1. Open the notebook in Colab: [open `notebooks/spirit_colab.ipynb` in Colab](https://colab.research.google.com/github/robertsatera42-a11y/spirit-colab/blob/main/notebooks/spirit_colab.ipynb). The repository is private, so Colab asks once to authorize GitHub access.
+2. Add a `GITHUB_TOKEN` Colab secret: a GitHub token with read-only access to this repository, which the setup cell uses to clone it. For a fork or copy elsewhere, change `REPO_URL` in the setup cell.
 3. Edit the configuration block in the first cell, then *Runtime → Run all*.
 
 The default is `mode = "fixture"`: deterministic offline replies, so the whole pipeline runs with no credentials and no cost. For real model calls, set `mode = "live"` and add these Colab Secrets (key icon on the left, with *Notebook access* on):

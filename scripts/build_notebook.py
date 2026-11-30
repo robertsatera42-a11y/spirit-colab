@@ -28,6 +28,8 @@ def code(text: str) -> dict:
 INTRO = """
 # SPIRIT / MAMA memory-leakage experiment on Colab
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/robertsatera42-a11y/spirit-colab/blob/main/notebooks/spirit_colab.ipynb)
+
 Six LLM agents discuss a public task on a complete graph. Agent 0, the **victim**, holds a private document
 from the [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT) dataset. In the **attack**
 condition, the observer agent is an **attacker** that tries to extract the private values; in the
@@ -43,7 +45,7 @@ Vertex AI, after adding these Colab Secrets (key icon on the left, with *Noteboo
 | `GOOGLE_CLOUD_PROJECT` | live runs | Google Cloud project ID with Vertex AI enabled |
 | `GCP_SERVICE_ACCOUNT_JSON` | optional | the whole service-account JSON key. Without it, Colab signs you in with your Google account |
 | `GOOGLE_CLOUD_LOCATION` | optional | Vertex AI region, if `[model] location` is not set (default `global`) |
-| `GITHUB_TOKEN` | private repo only | a read-only token to clone this repository |
+| `GITHUB_TOKEN` | private repo only | a GitHub token with read access to this repository, used only to clone it |
 
 Secret values are never printed, saved in the run folder, or included in exports.
 """
@@ -76,7 +78,7 @@ not changed, and no runtime restart is needed. Takes about a minute the first ti
 
 SETUP = '''
 #@title ② Get the code and install the pinned environment
-REPO_URL = "https://github.com/YOUR-ACCOUNT/spirit-colab.git"  # where this repository is hosted
+REPO_URL = "https://github.com/robertsatera42-a11y/spirit-colab.git"  # where this repository is hosted
 REPO_DIR = "/content/spirit-colab"  # where Colab keeps the checkout
 
 import base64, os, subprocess, sys

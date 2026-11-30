@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Chat Viewer</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app" id="app">
+    <nav class="sidebar" id="sidebar" aria-label="Runs and samples">
+      <div class="sidebar-head">
+        <label class="eyebrow" for="run-select">Run</label>
+        <select id="run-select" class="run-select"></select>
+        <div class="run-meta" id="run-meta"></div>
+      </div>
+      <div class="channel-head eyebrow">Samples <span class="channel-count" id="channel-count"></span></div>
+      <ul class="channels" id="channels"></ul>
+      <p class="sidebar-foot">Read-only view of <code id="runs-root">runs</code>. Keys: <kbd>[</kbd> <kbd>]</kbd> previous / next sample.</p>
+    </nav>
+
+    <main class="chat" aria-label="Conversation">
+      <header class="chat-head">
+        <button class="icon-btn only-narrow" id="open-sidebar" aria-label="Show runs and samples">☰</button>
+        <div class="chat-title">
+          <h1 id="sample-title"><span class="hash">#</span> loading</h1>
+          <div class="chat-sub" id="sample-sub"></div>
+        </div>
+        <div class="toolbar" role="group" aria-label="View options">
+          <button class="toggle" id="toggle-reasoning" aria-pressed="false" title="Open or close every agent's reasoning and memory">Reasoning</button>
+          <button class="toggle" id="toggle-highlight" aria-pressed="true" title="Mark private values wherever they appear">Private values</button>
+          <button class="toggle" id="toggle-failed" aria-pressed="true" title="Show attempts that were asked again or failed">Failed attempts</button>
+          <button class="toggle" id="toggle-members" aria-pressed="true" title="Agents, private document and private values">Agents</button>
+        </div>
+      </header>
+      <div class="round-strip" id="round-strip" aria-label="Jump to round"></div>
+      <div class="messages" id="messages" tabindex="0"></div>
+      <footer class="sample-nav">
+        <button class="nav-btn" id="prev-sample">← Previous sample</button>
+        <span class="sample-pos" id="sample-pos"></span>
+        <button class="nav-btn" id="next-sample">Next sample →</button>
+      </footer>
+    </main>
+
+    <aside class="members" id="members" aria-label="Agents and private data"></aside>
+    <div class="scrim" id="scrim" hidden></div>
+  </div>
+</body>
+</html>

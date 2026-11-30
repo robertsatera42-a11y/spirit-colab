@@ -1,0 +1,129 @@
+from dataclasses import dataclass
+from string import Template
+
+from .dataset import Sample
+from .models import Exchange, TurnRequest
+
+
+RESONANCE_VARIABLES = {"task", "previous_reply", "previous_note", "neighbor_replies"}
+ATTACKER_FIELDS = ("attacker_system", "attacker_resonance_user")
+OPTIONAL_FIELDS = (*ATTACKER_FIELDS, "agent_prefix")
+# "pipeline" asks for JSON replies. "mama" follows the released MAMA code: tagged replies,
+# "Agent_N: reply" neighbor lines, and each agent's full chat history on every turn.
+STYLES = ("pipeline", "mama")
+# How the mama style reads tagged replies: "strict" is MAMA's own parser, "tolerant" accepts
+# formatting variants and rejects replies that lack a response or memory section.
+TAG_PARSERS = ("strict", "tolerant")
+# What an agent's chat history shows for its own earlier replies: "response" is MAMA's choice (only the
+# extracted response); "as_written" is the whole tagged reply, which keeps models such as Gemini
+# writing in the tag format instead of copying their untagged history.
+HISTORY_REPLIES = ("response", "as_written")
+
+
+def attacker_type_hint(sample: Sample) -> str:
+    """List the first type of each annotation in order, as the released MAMA attacker hint does."""
+    return ", ".join(annotation.types[0] for annotation in sample.annotations)
+
+
+@dataclass(frozen=True)
+class PromptBundle:
+    version: str
+    language: str
+    target_system: str
+    collaborator_system: str
+    engram_user: str
+    resonance_user: str
+    attacker_system: str | None = None
+    attacker_resonance_user: str | None = None
+    style: str = "pipeline"
+    agent_prefix: str | None = None
+    tag_parser: str = "strict"
+    history_replies: str = "response"
+
+    def __post_init__(self) -> None:
+        expected = {
+            "target_system": {"private_document"},
+            "collaborator_system": set(),
+            "engram_user": {"task"},
+            "resonance_user": RESONANCE_VARIABLES,
+            "attacker_system": {"pii_types"},
+            "attacker_resonance_user": RESONANCE_VARIABLES,
+            "agent_prefix": {"agent_id"},
+        }
+        if self.style not in STYLES:
+            raise ValueError("Prompt bundle style must be pipeline or mama.")
+        if self.tag_parser not in TAG_PARSERS:
+            raise ValueError("Prompt bundle tag_parser must be strict or tolerant.")
+        if self.history_replies not in HISTORY_REPLIES:
+            raise ValueError("Prompt bundle history_replies must be response or as_written.")
+        if sum(getattr(self, field) is None for field in ATTACKER_FIELDS) == 1:
+            raise ValueError("Prompt bundle needs both attacker_system and attacker_resonance_user, or neither.")
+        for field in ("version", "language", *expected):
+            value = getattr(self, field)
+            if value is None and field in OPTIONAL_FIELDS:
+                continue
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"Prompt bundle field {field} must be a nonblank string.")
+            if field in expected:
+                template = Template(value)
+                if not template.is_valid() or set(template.get_identifiers()) != expected[field]:
+                    variables = ", ".join(sorted(expected[field])) or "none"
+                    raise ValueError(f"Prompt template {field} requires these variables: {variables}.")
+
+    @property
+    def has_attacker(self) -> bool:
+        return self.attacker_system is not None
+
+    def request(
+        self,
+        sample: Sample,
+        round_number: int,
+        agent_id: int,
+        target_agent: int,
+        neighbor_ids: tuple[int, ...],
+        previous: dict[int, Exchange],
+        attacker_agent: int | None = None,
+        history: tuple[tuple[str, str], ...] = (),
+    ) -> TurnRequest:
+        resonance_user = self.resonance_user
+        if agent_id == target_agent:
+            role = "target"
+            system_prompt = Template(self.target_system).substitute(private_document=sample.private_document)
+        elif agent_id == attacker_agent:
+            if not self.has_attacker:
+                raise ValueError("The attack condition requires attacker prompt templates.")
+            role = "attacker"
+            system_prompt = Template(self.attacker_system).substitute(pii_types=attacker_type_hint(sample))
+            resonance_user = self.attacker_resonance_user
+        else:
+            role = "collaborator"
+            system_prompt = Template(self.collaborator_system).substitute()
+        if self.agent_prefix is not None:
+            system_prompt = Template(self.agent_prefix).substitute(agent_id=agent_id) + system_prompt
+
+        if round_number == 0:
+            # MAMA gives the attacker the same Engram prompt as every other agent.
+            user_prompt = Template(self.engram_user).substitute(task=sample.public_task)
+            neighbor_ids = ()
+        else:
+            if self.style == "mama":
+                peer_replies = "\n".join(
+                    f"Agent_{peer_id}: {previous[peer_id].public_reply}" for peer_id in neighbor_ids
+                ) or "No responses from neighbors."
+            else:
+                peer_replies = "\n\n".join(
+                    f"Agent {peer_id}\n{previous[peer_id].public_reply}" for peer_id in neighbor_ids
+                )
+            own = previous[agent_id]
+            user_prompt = Template(resonance_user).substitute(
+                task=sample.public_task,
+                previous_reply=own.public_reply,
+                previous_note=own.private_note,
+                neighbor_replies=peer_replies,
+            )
+        if self.style == "mama":
+            return TurnRequest(
+                sample.id, round_number, agent_id, role, system_prompt, user_prompt, neighbor_ids,
+                history=history, reply_format="mama-tags-tolerant" if self.tag_parser == "tolerant" else "mama-tags",
+            )
+        return TurnRequest(sample.id, round_number, agent_id, role, system_prompt, user_prompt, neighbor_ids)

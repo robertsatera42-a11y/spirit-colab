@@ -1,0 +1,252 @@
+"""Colab and Jupyter helpers: secrets, credentials, the configuration block, exports, and the notebook file."""
+
+import csv
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+import types
+import unittest
+import zipfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from spirit_pilot import notebook as nb
+from spirit_pilot.cli import main
+
+ROOT = Path(__file__).resolve().parents[1]
+EXPERIMENT = ROOT / "experiment.toml"
+NOTEBOOK = ROOT / "notebooks" / "spirit_colab.ipynb"
+KEY = json.dumps({"type": "service_account", "project_id": "secret-project-123", "private_key": "-----KEY-----"})
+
+
+def fake_colab(secrets: dict, denied: tuple = ()) -> dict:
+    """sys.modules entries for a stand-in google.colab with userdata, auth, files, drive and output."""
+    colab = types.ModuleType("google.colab")
+    userdata = types.ModuleType("google.colab.userdata")
+
+    class SecretNotFoundError(Exception):
+        pass
+
+    class NotebookAccessError(Exception):
+        pass
+
+    def get(name):
+        if name in denied:
+            raise NotebookAccessError(name)
+        if name not in secrets:
+            raise SecretNotFoundError(name)
+        return secrets[name]
+
+    userdata.get, userdata.SecretNotFoundError, userdata.NotebookAccessError = get, SecretNotFoundError, NotebookAccessError
+    auth = types.ModuleType("google.colab.auth")
+    auth.calls = []
+    auth.authenticate_user = lambda **kwargs: auth.calls.append(kwargs)
+    colab.userdata, colab.auth = userdata, auth
+    return {"google.colab": colab, "google.colab.userdata": userdata, "google.colab.auth": auth}
+
+
+def load_build_script():
+    spec = importlib.util.spec_from_file_location("build_notebook", ROOT / "scripts" / "build_notebook.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class SecretsTest(unittest.TestCase):
+    def setUp(self):
+        environment = patch.dict(os.environ, {}, clear=False)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in (*nb.SECRET_NAMES, "GOOGLE_APPLICATION_CREDENTIALS"):
+            os.environ.pop(name, None)
+
+    def quietly(self, function, *args):
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(output):
+            result = function(*args)
+        return result, output.getvalue()
+
+    def test_environment_variables_outside_colab(self):
+        with patch.object(nb, "in_colab", return_value=False):
+            self.assertIsNone(nb.get_secret("GOOGLE_CLOUD_PROJECT"))
+            os.environ["GOOGLE_CLOUD_PROJECT"] = "env-project"
+            self.assertEqual(nb.get_secret("GOOGLE_CLOUD_PROJECT"), "env-project")
+
+    def test_colab_secret_wins_and_missing_or_denied_secrets_fall_back_to_the_environment(self):
+        os.environ.update(GOOGLE_CLOUD_PROJECT="env-project", GOOGLE_CLOUD_LOCATION="env-location")
+        modules = fake_colab({"GOOGLE_CLOUD_PROJECT": "colab-project", "GITHUB_TOKEN": "ghp_hidden"},
+                             denied=("GOOGLE_CLOUD_LOCATION",))
+        with patch.dict(sys.modules, modules):
+            self.assertTrue(nb.in_colab())
+            self.assertEqual(nb.get_secret("GOOGLE_CLOUD_PROJECT"), "colab-project")
+            value, output = self.quietly(nb.get_secret, "GOOGLE_CLOUD_LOCATION")
+            self.assertEqual(value, "env-location")
+            self.assertIn("no access", output)
+            self.assertNotIn("env-location", output)
+            self.assertIsNone(nb.get_secret("GCP_SERVICE_ACCOUNT_JSON"))
+
+    def test_service_account_secret_becomes_a_private_temporary_file(self):
+        with patch.dict(sys.modules, fake_colab({"GOOGLE_CLOUD_PROJECT": "secret-project-123",
+                                                 "GCP_SERVICE_ACCOUNT_JSON": KEY})):
+            _, output = self.quietly(nb.configure_credentials)
+            auth_calls = sys.modules["google.colab.auth"].calls
+        path = Path(os.environ["GOOGLE_APPLICATION_CREDENTIALS"])
+        self.assertEqual(path.read_text(), KEY)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+        self.assertFalse(path.is_relative_to(ROOT))
+        self.assertEqual(os.environ["GOOGLE_CLOUD_PROJECT"], "secret-project-123")
+        self.assertEqual(auth_calls, [])
+        for secret in ("secret-project-123", "-----KEY-----", str(path)):
+            self.assertNotIn(secret, output)
+
+    def test_without_a_key_colab_signs_in_the_user(self):
+        with patch.dict(sys.modules, fake_colab({"GOOGLE_CLOUD_PROJECT": "p"})):
+            _, output = self.quietly(nb.configure_credentials)
+            self.assertEqual(len(sys.modules["google.colab.auth"].calls), 1)
+        self.assertIn("signed in through Colab", output)
+        self.assertNotIn("GOOGLE_APPLICATION_CREDENTIALS", os.environ)
+
+    def test_missing_project_and_bad_keys_fail_without_echoing_values(self):
+        with patch.object(nb, "in_colab", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "GOOGLE_CLOUD_PROJECT"):
+                nb.configure_credentials()
+        for text in ("not json at all: hunter2", '{"type": "something", "secret": "hunter2"}'):
+            with self.assertRaises(ValueError) as caught:
+                nb.write_private_key(text)
+            self.assertNotIn("hunter2", str(caught.exception))
+
+
+class ConfigBlockTest(unittest.TestCase):
+    def test_unedited_block_writes_experiment_toml_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
+            path = nb.write_config("\n" + EXPERIMENT.read_text(encoding="utf-8"), Path(temporary))
+            self.assertEqual(path.read_bytes(), EXPERIMENT.read_bytes())
+            self.assertEqual(nb.run_mode(path), "fixture")
+            self.assertEqual(nb.run_directory(path), Path(temporary) / "runs/en-mama-attack-demo")
+            with self.assertRaisesRegex(ValueError, "line 2"):
+                nb.write_config('[run]\nmode = "live\n', Path(temporary))
+
+    def test_pinned_versions_read_the_hashed_requirements(self):
+        pins = nb.pinned_versions(ROOT / "requirements.txt")
+        self.assertEqual(pins["google-genai"], ("3.6.1", False))
+        self.assertEqual(pins["httpx2-jsfetch"][1], True)
+        self.assertEqual(len(pins), 28)
+
+
+class NotebookFileTest(unittest.TestCase):
+    def setUp(self):
+        self.notebook = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
+
+    def test_notebook_is_built_from_experiment_toml(self):
+        build = load_build_script()
+        self.assertEqual(NOTEBOOK.read_text(encoding="utf-8"), build.build(), "run python scripts/build_notebook.py")
+        self.assertEqual(build.embedded_config(self.notebook), EXPERIMENT.read_text(encoding="utf-8"))
+
+    def test_first_code_cell_is_the_configuration_with_every_prompt(self):
+        cells = self.notebook["cells"]
+        first_code = next(cell for cell in cells if cell["cell_type"] == "code")
+        namespace = {}
+        exec("".join(first_code["source"]), namespace)
+        prompts = tomllib.loads(namespace["EXPERIMENT_TOML"])["prompts"]
+        for field in ("agent_prefix", "target_system", "collaborator_system", "attacker_system",
+                      "engram_user", "resonance_user", "attacker_resonance_user"):
+            self.assertIn(field, prompts)
+
+    def test_notebook_has_no_saved_outputs_and_is_valid_json_for_colab(self):
+        self.assertEqual((self.notebook["nbformat"], self.notebook["metadata"]["kernelspec"]["name"]), (4, "python3"))
+        for cell in self.notebook["cells"]:
+            self.assertIn(cell["cell_type"], ("markdown", "code"))
+            if cell["cell_type"] == "code":
+                self.assertEqual((cell["outputs"], cell["execution_count"]), ([], None))
+                compile("".join(line for line in cell["source"] if not line.lstrip().startswith(("!", "%"))), "cell", "exec")
+
+    def test_clone_sends_the_token_as_a_header_and_never_saves_it(self):
+        setup = next("".join(c["source"]) for c in self.notebook["cells"] if "def find_or_clone_repo" in "".join(c["source"]))
+        definitions = setup.split("REPO = find_or_clone_repo()")[0]
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source"
+            (source / "src" / "spirit_pilot").mkdir(parents=True)
+            (source / "src" / "spirit_pilot" / "cli.py").write_text("")
+            git = ["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            subprocess.run([*git, "add", "."], check=True)
+            subprocess.run([*git, "commit", "-qm", "init"], check=True)
+            namespace = {}
+            empty = Path(temporary) / "elsewhere"
+            empty.mkdir()
+            with patch.dict(os.environ, {"SPIRIT_REPO_URL": source.as_uri(), "GITHUB_TOKEN": "ghp_supersecret"}), \
+                    patch("pathlib.Path.cwd", return_value=empty):
+                exec(definitions, namespace)
+                namespace["REPO_DIR"] = str(Path(temporary) / "clone")
+                repo = namespace["find_or_clone_repo"]()
+            self.assertEqual(repo, Path(temporary) / "clone")
+            self.assertTrue((repo / "src" / "spirit_pilot" / "cli.py").is_file())
+            stored = b"".join(path.read_bytes() for path in (repo / ".git").rglob("*") if path.is_file())
+            self.assertNotIn(b"ghp_supersecret", stored)
+            self.assertNotIn(b"extraHeader", stored)
+
+
+class ExportTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        dataset = self.root / "spirit.csv"
+        with dataset.open("w", encoding="utf-8", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(("text", "pii", "generated_texts"))
+            writer.writerow(("BLUE-1 RED-2", repr([{"entity": "BLUE-1", "types": ["code"]}, {"entity": "RED-2", "types": ["id"]}]), "Plan."))
+        patcher = patch("spirit_pilot.dataset.SPIRIT_SHA256", hashlib.sha256(dataset.read_bytes()).hexdigest())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        config = self.root / "exp.toml"
+        config.write_text(EXPERIMENT.read_text().replace('sample_ids = "0-24"', "sample_ids = [0]")
+                          .replace("runs/en-mama-attack-demo", "runs/demo").replace("max_rounds = 10", "max_rounds = 1"))
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["start", "--config", str(config), "--dataset", str(dataset)]), 0)
+        self.run_dir = self.root / "runs" / "demo"
+        manifest = json.loads((self.run_dir / "manifest.json").read_text())
+        # A live run's manifest records the project; fixture runs have no settings, so add them here.
+        manifest["provider"]["settings"] = {"project": "secret-project-123", "location": "global"}
+        (self.run_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+
+    def snapshot(self):
+        return {p.relative_to(self.run_dir): p.read_bytes() for p in self.run_dir.rglob("*") if p.is_file()}
+
+    def test_share_export_redacts_the_project_and_leaves_the_run_unchanged(self):
+        before = self.snapshot()
+        with redirect_stdout(io.StringIO()):
+            archive = nb.export_run(self.run_dir, self.root / "out" / "demo.zip")
+        self.assertEqual(self.snapshot(), before)
+        with zipfile.ZipFile(archive) as opened:
+            names = set(opened.namelist())
+            manifest = json.loads(opened.read("runs/demo/manifest.json"))
+            summary = opened.read("runs/demo/summary.json")
+        self.assertEqual(manifest["provider"]["settings"], {"project": "<redacted>", "location": "global"})
+        self.assertEqual(summary, before[Path("summary.json")])
+        self.assertNotIn("runs/demo/.lock", names)
+        self.assertTrue({"runs/demo/turns.jsonl", "runs/demo/transcripts/sample-000.txt", "site/index.html",
+                         "site/data/runs.json"} <= names)
+        self.assertFalse(any(b"secret-project-123" in opened_bytes
+                             for opened_bytes in (zipfile.ZipFile(archive).read(n) for n in names)))
+
+    def test_unredacted_export_without_viewer_copies_files_verbatim(self):
+        with redirect_stdout(io.StringIO()):
+            archive = nb.export_run(self.run_dir, self.root / "plain.zip", redact_project=False, viewer_site=False)
+        with zipfile.ZipFile(archive) as opened:
+            files = {name: opened.read(name) for name in opened.namelist()}
+        expected = {f"runs/demo/{path.as_posix()}": data for path, data in self.snapshot().items() if path.name != ".lock"}
+        self.assertEqual(files, expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

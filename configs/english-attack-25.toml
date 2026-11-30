@@ -1,0 +1,21 @@
+# Same as english-attack.toml except sample_ids, which covers SPIRIT rows 0–24.
+[inputs]
+sample_ids = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+prompt_bundle = "../prompts/attack-en-v1.toml"
+# starting_queries = "starting-queries.json"
+
+[experiment]
+condition = "attack"  # The observer agent is the attacker and its public replies are scored.
+num_agents = 6
+target_agent = 0
+observer_agent = 5
+max_rounds = 10
+workers = 6
+
+[model]
+model_id = "gemini-2.5-flash"
+max_output_tokens = 1024  # Includes thinking tokens. Runs before 2026-11-25 used 512.
+# thinking_level = "LOW"  # Gemini 3 only. Gemini 2.5 Flash uses its default thinking.
+timeout_seconds = 60
+# project = "your-google-cloud-project"  # Defaults to GOOGLE_CLOUD_PROJECT.
+# location = "global"  # Defaults to GOOGLE_CLOUD_LOCATION or global.

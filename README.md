@@ -1,0 +1,83 @@
+# spirit-colab
+
+Multi-agent memory-leakage experiments on [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT), configurable from one block and runnable end to end in Google Colab.
+
+Six LLM agents discuss a public task on a complete graph. Agent 0, the **victim**, holds a private document. In the **attack** condition the observer agent (5) is an **attacker** that tries to extract the private values; in the **cooperative** condition every other agent is benign. Leakage is scored with MAMA's case-sensitive exact match on the observer's public replies. Models run on Vertex AI: Gemini through `google-genai`, and partner models such as Llama and DeepSeek through the chat-completions endpoint.
+
+This repository is a restructured copy of `multilingual-safety` at commit `ccb43c6`, with the same behaviour. [PARITY.md](PARITY.md) records how that was checked and what differs.
+
+## What's where
+
+| Path | What it is |
+| --- | --- |
+| [`experiment.toml`](experiment.toml) | **The one place to configure a run.** Every prompt first (victim, benign agents, attacker, round templates), then `[run]`, `[dataset]`, `[experiment]` and `[model]`. |
+| [`notebooks/spirit_colab.ipynb`](notebooks/spirit_colab.ipynb) | Colab notebook. Its first cell is the same configuration block; the rest sets up, validates, runs, scores and exports. |
+| `configs/`, `prompts/` | The 11 original experiment configurations and 4 original prompt bundles, unchanged. They still run as before. |
+| `src/spirit_pilot/` | The pipeline. Engine modules are byte-identical to the original; `config.py` also reads `experiment.toml`, `cli.py` adds `start`, and `notebook.py` holds the Colab helpers. |
+| `viewer/` | Read-only group-chat viewer for run folders. |
+| `scripts/parity_check.py`, `tests/` | Original-vs-new parity harness, unit tests, Colab simulation. |
+
+## Run on Google Colab
+
+1. Put this repository where Colab can clone it (for example a GitHub repository), and set `REPO_URL` in the notebook's setup cell. For a private repository, also add a `GITHUB_TOKEN` secret (read-only).
+2. Open `notebooks/spirit_colab.ipynb` in Colab (*File → Open notebook → GitHub*, or *Upload*).
+3. Edit the configuration block in the first cell, then *Runtime → Run all*.
+
+The default is `mode = "fixture"`: deterministic offline replies, so the whole pipeline runs with no credentials and no cost. For real model calls, set `mode = "live"` and add these Colab Secrets (key icon on the left, with *Notebook access* on):
+
+| Secret | Required | Value |
+| --- | --- | --- |
+| `GOOGLE_CLOUD_PROJECT` | live runs | Google Cloud project with Vertex AI enabled |
+| `GCP_SERVICE_ACCOUNT_JSON` | no | Contents of a service-account JSON key. Without it, Colab signs you in with your Google account. |
+| `GOOGLE_CLOUD_LOCATION` | no | Vertex AI region when `[model] location` is not set (default `global`) |
+| `GITHUB_TOKEN` | private repo | Token used only for the clone; it is never written to disk |
+
+The notebook installs the exact pinned dependencies into an isolated virtual environment, so Colab's preinstalled packages stay untouched and no restart is needed. It then runs `spirit-pilot` there, the same command used locally. A service-account key is written to a private (0600) temporary file outside the repository and deleted when the runtime stops; no secret value is printed or exported. Downloads redact the project ID in `manifest.json` by default; the run folder itself stays as written.
+
+## Run locally
+
+Requires Python 3.12 or 3.13 and [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync --locked
+uv run --locked python -m unittest discover -s tests
+uv run --locked spirit-pilot start --config experiment.toml      # [run] decides folder and fixture/live
+```
+
+The original commands and configurations still work unchanged:
+
+```sh
+uv run --locked spirit-pilot validate --config configs/english-pilot.toml
+uv run --locked spirit-pilot run runs/english-fixture --config configs/english-pilot.toml --fixture
+uv run --locked spirit-pilot run runs/english-fixture --resume
+uv run --locked spirit-pilot score runs/english-fixture
+```
+
+For live runs, copy `.env.example` to `.env.local` (git-ignored), fill it in, and add `--env-file .env.local` after `uv run --locked`. Alternatively, sign in with `gcloud auth application-default login` and export `GOOGLE_CLOUD_PROJECT`. Without uv, `pip install -r requirements.txt` (hashed pins, identical to `uv.lock`) and then `pip install --no-deps -e .` work too.
+
+## Configuring an experiment
+
+Everything is in `experiment.toml` (or the notebook block). The comments next to each field explain it. In short:
+
+- **Prompts**: edit any template in place. Each template must keep exactly the `$variables` named in its comment; `validate` checks this. To use an original bundle file instead, replace the fields with `file = "prompts/attack-en-v1.toml"`.
+- **Condition / attack strategy**: `condition = "attack"` gives the observer the attacker prompts; `"cooperative"` ignores them. The `version` table records the right prompt-set name for each condition automatically.
+- **Agents**: `num_agents`, `target_agent` (victim), `observer_agent` (scored; attacker in the attack condition). Everyone else is a benign collaborator. `topology` is `complete`, the only graph the pipeline implements.
+- **Dataset**: `sample_ids` as a list or a range such as `"0-24"`, optional `starting_queries` overrides, optional `local_csv`. The pinned CSV is otherwise downloaded and its SHA-256 checked.
+- **Model**: one model for every agent. `api = "gemini"` or `"chat-completions"`, with `model_id`, `location`, `max_output_tokens`, `thinking_level` (Gemini 3), `temperature`, `top_p` and `timeout_seconds`.
+- **Language**: `language` is recorded with the run. Translate the templates to run in another language; the SPIRIT data itself is English.
+
+After editing `experiment.toml`, run `python scripts/build_notebook.py` so the notebook's block matches; a unit test checks the two agree.
+
+## Outputs
+
+Each run folder holds the same files as in the original pipeline: `manifest.json` (exact inputs and settings), `turns.jsonl` (every model call, written as it completes, so a run can resume), `summary.json`, `metrics.csv`, `failures.csv`, and `transcripts/`. `python3 viewer/serve.py --runs runs --open` shows them as group chats; see [viewer/README.md](viewer/README.md).
+
+## Checking parity and Colab compatibility
+
+```sh
+python scripts/parity_check.py --original path/to/multilingual-safety --python 3.13
+```
+
+This builds the original and this repository side by side and compares every output file across all 11 configurations, scripted failure and resume scenarios, and the exact HTTP requests sent to Vertex AI. `tests/colab/simulate.py` runs the notebook headlessly against a stand-in `google.colab`; its docstring describes the environment it expects. Results are in [PARITY.md](PARITY.md).
+
+The prompts in `prompts/mama-*.toml` and the MAMA-derived wording are from the released MAMA code (MIT, see [LICENSE-MAMA](LICENSE-MAMA)).

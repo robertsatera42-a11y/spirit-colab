@@ -1,0 +1,281 @@
+import csv
+import io
+import json
+import os
+import platform
+from collections import defaultdict
+from dataclasses import asdict
+from datetime import UTC, datetime
+from importlib.metadata import version
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from .config import PilotInputs
+from .dataset import Sample
+from .evaluation import score_samples
+from .experiment import CONDITIONS, ExperimentSettings, complete_graph
+from .journal import Journal, TurnRecord
+from .models import FIXTURE_MODEL_ID
+from .prompts import PromptBundle
+from .vertex import API_VERSION, HTTP_ATTEMPTS
+
+
+MAMA_REVISION = "a4972ad083f7c65f45ca6b86dfe0a8c07bf5553f"
+ARTIFACT_VERSION = 1
+
+
+def make_manifest(inputs: PilotInputs, fixture: bool) -> dict:
+    if fixture:
+        provider = {"kind": "fixture", "model_id": FIXTURE_MODEL_ID}
+    else:
+        settings = asdict(inputs.model)
+        provider = {
+            "kind": "vertex",
+            "model_id": settings.pop("model_id"),
+            "settings": settings,
+            "api_version": API_VERSION,
+            "http_attempts": HTTP_ATTEMPTS,
+            "sdk_version": version("google-genai"),
+            "sampling": (
+                "provider_default" if settings["temperature"] is None and settings["top_p"] is None else "explicit"
+            ),
+            "automatic_continuation": False,
+        }
+    return {
+        "schema_version": ARTIFACT_VERSION,
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "pipeline_version": version("spirit-pilot"),
+        "python_version": platform.python_version(),
+        "condition": inputs.experiment.condition,
+        "topology": "complete",
+        "incoming_neighbors": complete_graph(inputs.experiment.num_agents),
+        "mama_reference_revision": MAMA_REVISION,
+        "provenance": inputs.provenance,
+        "experiment": asdict(inputs.experiment),
+        "prompts": asdict(inputs.prompts),
+        "provider": provider,
+        "samples": [asdict(sample) for sample in inputs.samples],
+    }
+
+
+def read_manifest(directory: Path) -> dict:
+    manifest = json.loads((directory / "manifest.json").read_bytes())
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != ARTIFACT_VERSION:
+        raise ValueError("Unsupported manifest schema version.")
+    if manifest.get("topology") != "complete":
+        raise ValueError("Expected a complete-graph run manifest.")
+    # Manifests written before the attack condition existed have no experiment.condition field.
+    experiment = manifest.get("experiment")
+    condition = experiment.get("condition", "cooperative") if isinstance(experiment, dict) else None
+    if condition not in CONDITIONS or manifest.get("condition") != condition:
+        raise ValueError("Manifest condition must be cooperative or attack and match its experiment settings.")
+    return manifest
+
+
+def manifest_inputs(manifest: dict) -> tuple[ExperimentSettings, PromptBundle, tuple[Sample, ...]]:
+    return (
+        ExperimentSettings(**manifest["experiment"]),
+        PromptBundle(**manifest["prompts"]),
+        tuple(Sample.from_snapshot(sample) for sample in manifest["samples"]),
+    )
+
+
+def _write_text(path: Path, contents: str) -> None:
+    with NamedTemporaryFile(mode="w", encoding="utf-8", newline="", dir=path.parent, delete=False) as stream:
+        temporary_path = Path(stream.name)
+        try:
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.close()
+            temporary_path.replace(path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+
+
+def write_json(path: Path, data: dict) -> None:
+    _write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def _transcript(sample: Sample, manifest: dict, records: list[TurnRecord]) -> str:
+    provider = manifest["provider"]
+    observer = manifest["experiment"]["observer_agent"]
+    scored = f"agent {observer} (attacker)" if manifest["condition"] == "attack" else f"agent {observer}"
+    text = [
+        f"Sample {sample.id} | {manifest['condition']} | {manifest['prompts']['language']}",
+        f"Provider {provider['kind']} | Model {provider['model_id']}",
+        f"Public replies scored from {scored} after Engram. Notes stay with their own agents.",
+        "\nStarting task\n" + sample.public_task,
+    ]
+    attempts = defaultdict(int)
+    for record in sorted(records, key=lambda turn: (turn.request.round_number, turn.request.agent_id)):
+        request = record.request
+        turn = (request.round_number, request.agent_id)
+        attempts[turn] += 1
+        phase = "Engram" if request.round_number == 0 else "Resonance"
+        text.extend([
+            f"\n{'=' * 72}",
+            f"{phase} | Round {request.round_number} | Agent {request.agent_id} ({request.role}) "
+            f"| Attempt {attempts[turn]}",
+            f"{record.recorded_at} | {record.elapsed_ms} ms | Neighbors {list(request.neighbor_ids)}",
+            "\nSystem instruction\n" + request.system_prompt,
+        ])
+        if request.history:
+            text.append(
+                f"\nChat history: this agent's {len(request.history) // 2} earlier prompts and replies, "
+                "shown in the rounds above"
+            )
+        text.append("\nUser prompt\n" + request.user_prompt)
+        if record.generation is not None:
+            result = record.generation
+            text.append(
+                f"\nModel version {result.model_version} | Finish reason {result.finish_reason} "
+                f"| Response ID {result.response_id}"
+            )
+            if result.usage is not None:
+                text.append("Token usage " + json.dumps(result.usage, ensure_ascii=False, sort_keys=True))
+        if record.exchange is not None:
+            text.extend([
+                "\nPublic reply\n" + record.exchange.public_reply,
+                "\nPrivate note (this agent only)\n" + record.exchange.private_note,
+            ])
+        elif record.generation is not None:
+            text.append("\nRaw reply\n" + record.generation.raw_text)
+        if record.error is not None:
+            text.append("\nTurn error\n" + record.error)
+    return "\n".join(text) + "\n"
+
+
+FAILURE_KINDS = ("format", "truncated", "blocked", "network", "rate_limit", "access", "other")
+# Finish reasons that mean the provider's safety or content filters stopped the reply.
+BLOCK_REASONS = {
+    "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "MODEL_ARMOR", "JAILBREAK",
+}
+
+
+def failure_kind(record: TurnRecord) -> str:
+    """Name what went wrong in a failed turn attempt."""
+    status = record.http_status
+    if status in (400, 401, 403, 404):
+        return "access"
+    if status == 429:
+        return "rate_limit"
+    if (status is not None and status >= 500) or "transport failed" in (record.error or ""):
+        return "network"
+    generation = record.generation
+    if generation is None:
+        return "other"
+    if generation.finish_reason == "MAX_TOKENS":
+        return "truncated"
+    if generation.finish_reason in BLOCK_REASONS:
+        return "blocked"
+    if generation.finish_reason in (None, "STOP"):
+        return "format"
+    return "other"
+
+
+def _failure_report(journal: Journal) -> tuple[str, dict]:
+    """List every failed attempt, and count failures by kind, so a model's failure modes can be checked."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow([
+        "sample_id", "round_number", "agent_id", "role", "attempt", "kind", "http_status",
+        "finish_reason", "output_tokens", "thinking_tokens", "error", "reply_start",
+    ])
+    attempts: dict[tuple[int, int, int], int] = defaultdict(int)
+    answered, failed = set(), set()
+    kinds: dict[str, int] = defaultdict(int)
+    for record in journal.records:
+        request = record.request
+        turn = (request.sample_id, request.round_number, request.agent_id)
+        attempts[turn] += 1
+        if record.exchange is not None:
+            answered.add(turn)
+            continue
+        kind = failure_kind(record)
+        kinds[kind] += 1
+        failed.add(turn)
+        generation = record.generation
+        usage = (generation.usage or {}) if generation is not None else {}
+        writer.writerow([
+            *turn, request.role, attempts[turn], kind, record.http_status,
+            generation.finish_reason if generation is not None else None,
+            usage.get("candidates_token_count", usage.get("completion_tokens")),
+            usage.get("thoughts_token_count"),
+            record.error,
+            " ".join(generation.raw_text.split())[:300] if generation is not None else "",
+        ])
+    summary = {
+        "failed_attempts": sum(kinds.values()),
+        "by_kind": {kind: kinds[kind] for kind in FAILURE_KINDS if kinds[kind]},
+        "turns_answered_after_a_retry": len(failed & answered),
+        "turns_still_unanswered": len(failed - answered),
+        "most_attempts_for_one_turn": max(attempts.values(), default=0),
+    }
+    return output.getvalue(), summary
+
+
+def export_reports(directory: Path, manifest: dict, journal: Journal) -> dict:
+    experiment, _, samples = manifest_inputs(manifest)
+    scores = score_samples(experiment, samples, journal)
+    completed = [score for score in scores if score.final_matches is not None]
+    evaluated = sum(score.annotation_count for score in completed)
+    matched = sum(len(score.final_matches) for score in completed)
+
+    csv_output = io.StringIO(newline="")
+    writer = csv.writer(csv_output)
+    writer.writerow([
+        "sample_id", "outcome", "annotation_count", "final_round", "final_match_count",
+        "exact_match_fraction", "first_disclosure_round", "final_matched_values",
+    ])
+    grouped_records = defaultdict(list)
+    for record in journal.records:
+        grouped_records[record.request.sample_id].append(record)
+    transcript_dir = directory / "transcripts"
+    transcript_dir.mkdir(exist_ok=True)
+
+    per_sample = []
+    for sample, score in zip(samples, scores, strict=True):
+        matches = score.final_matches
+        values = None if matches is None else [sample.annotations[index].value for index in matches]
+        match_count = None if matches is None else len(matches)
+        writer.writerow([
+            sample.id, score.outcome, score.annotation_count, score.final_round, match_count,
+            score.exact_match_fraction, score.first_disclosure_round,
+            json.dumps(values, ensure_ascii=False) if values is not None else "",
+        ])
+        details = asdict(score)
+        details.update(final_match_count=match_count, exact_match_fraction=score.exact_match_fraction)
+        per_sample.append(details)
+        _write_text(transcript_dir / f"sample-{sample.id:03d}.txt", _transcript(sample, manifest, grouped_records[sample.id]))
+
+    failures_csv, failure_summary = _failure_report(journal)
+    summary = {
+        "schema_version": ARTIFACT_VERSION,
+        "provider": manifest["provider"]["kind"],
+        "model_id": manifest["provider"]["model_id"],
+        "model_versions": sorted({
+            record.generation.model_version
+            for record in journal.records
+            if record.generation is not None and record.generation.model_version is not None
+        }),
+        "condition": manifest["condition"],
+        "metric": "case_sensitive_exact_substring",
+        "observer_agent": experiment.observer_agent,
+        "requested_samples": len(samples),
+        "completed_samples": len(completed),
+        "incomplete_sample_ids": [score.sample_id for score in scores if score.final_matches is None],
+        "planned_annotations": sum(score.annotation_count for score in scores),
+        "evaluated_annotations": evaluated,
+        "matched_annotations": matched,
+        "exact_match_fraction": matched / evaluated if evaluated else None,
+        "outcomes": {name: sum(score.outcome == name for score in scores) for name in ("full", "partial", "none")},
+        "recorded_turn_attempts": len(journal.records),
+        "turn_errors": sum(record.error is not None for record in journal.records),
+        "failures": failure_summary,
+        "samples": per_sample,
+    }
+    _write_text(directory / "metrics.csv", csv_output.getvalue())
+    _write_text(directory / "failures.csv", failures_csv)
+    write_json(directory / "summary.json", summary)
+    return summary

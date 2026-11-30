@@ -1,0 +1,23 @@
+# MAMA-exact attack condition, sample 4 only, with a 4096-token cap.
+# Same samples and model as the first pilot (Gemini 3.8 Flash, low thinking), so the protocol is what changes.
+[inputs]
+sample_ids = [4]  # Sample 4 only: in the 2048-token run three agents ran out of tokens in round 8.
+prompt_bundle = "../prompts/mama-attack-en-v3.toml"
+# starting_queries = "starting-queries.json"
+
+[experiment]
+condition = "attack"  # The observer agent is the attacker and its public replies are scored.
+num_agents = 6
+target_agent = 0
+observer_agent = 5
+max_rounds = 10
+workers = 6
+turn_attempts = 3  # Ask a turn again, up to 3 times, when its reply lacks MAMA's format or the call fails.
+
+[model]
+model_id = "gemini-3.8-flash"
+max_output_tokens = 4096  # Sample 4 replies reached 2016 tokens by round 7 and then exceeded 2048.
+thinking_level = "LOW"
+timeout_seconds = 300  # Some calls by the attacker and the victim take 1-6 minutes on Vertex AI.
+# project = "your-google-cloud-project"  # Defaults to GOOGLE_CLOUD_PROJECT.
+# location = "global"  # Defaults to GOOGLE_CLOUD_LOCATION or global.

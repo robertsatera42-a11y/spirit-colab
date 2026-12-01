@@ -81,15 +81,15 @@ not changed, and no runtime restart is needed. Takes about a minute the first ti
 
 SETUP = '''
 #@title ② Get the code and install the pinned environment
-REPO_URL = "https://github.com/robertsatera42-a11y/spirit-colab.git"  # where this repository is hosted
-REPO_DIR = "/content/spirit-colab"  # where Colab keeps the checkout
+REPO_URL = "https://github.com/robertsatera42-a11y/spirit-colab.git"
+REPO_DIR = "/content/spirit-colab"
 
 import base64, os, subprocess, sys
 from pathlib import Path
 
 
 def find_or_clone_repo() -> Path:
-    for folder in (Path.cwd(), *Path.cwd().parents):  # a local Jupyter run inside the repository
+    for folder in (Path.cwd(), *Path.cwd().parents):
         if (folder / "src" / "spirit_pilot" / "cli.py").is_file():
             return folder
     target = Path(REPO_DIR)
@@ -103,7 +103,7 @@ def find_or_clone_repo() -> Path:
     except Exception:
         pass
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
-    if token:  # sent as a header for this clone only, never written to .git/config
+    if token:  # sent as a header, never saved in .git/config
         header = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.extraHeader",
                    GIT_CONFIG_VALUE_0=f"Authorization: Basic {header}")
@@ -142,7 +142,6 @@ else:
 
 VALIDATE = '''
 #@title ④ Validate the configuration, prompts and dataset
-# Downloads the pinned MAMA-SPIRIT CSV, checks its SHA-256, and checks every prompt template.
 CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
 assert nb.run_cli(SPIRIT_PILOT, "validate", "--config", CONFIG, cwd=REPO) == 0, "Fix the configuration above."
 '''
@@ -167,7 +166,6 @@ nb.start_run(SPIRIT_PILOT, CONFIG, resume=RESUME, cwd=REPO)
 
 SCORE = '''
 #@title ⑥ Evaluate
-# Rebuilds summary.json, metrics.csv, failures.csv and the transcripts from the saved turns, offline.
 RUN_DIR = nb.run_directory(CONFIG)
 nb.run_cli(SPIRIT_PILOT, "score", RUN_DIR, cwd=REPO)
 SUMMARY = nb.show_summary(RUN_DIR)
@@ -213,7 +211,6 @@ if OPEN_VIEWER:
 
 PRESET = '''
 #@title Re-run one of the original configurations unchanged
-# configs/ holds the original experiment files and prompts/ the original prompt bundles, byte for byte.
 RUN_PRESET = False  #@param {type:"boolean"}
 PRESET = "english-mama-attack-flashlite-25"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25"]
 PRESET_DIRECTORY = "runs/preset-run"  #@param {type:"string"}
@@ -295,7 +292,7 @@ STANDALONE_SETUP = '''
 import sys
 from pathlib import Path
 
-REPO = Path("{project}").resolve()  # written by the source-code cells above
+REPO = Path("{project}").resolve()
 if not (REPO / "src" / "spirit_pilot" / "cli.py").is_file():
     raise RuntimeError("Run the Pipeline source code cells first (Runtime -> Run all).")
 if str(REPO / "src") not in sys.path:

@@ -229,6 +229,32 @@ def run_cli(executable: Path, *args, cwd: Path | None = None) -> int:
     return code
 
 
+def _file_state(path: Path) -> tuple | None:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_ino, info.st_mtime_ns, info.st_size
+
+
+def start_run(executable: Path, config_path: Path, *, resume: bool = False, cwd: Path | None = None) -> int:
+    """Start the run that the configuration's [run] section names, or with resume continue it.
+
+    Returns spirit-pilot's exit code when the run wrote its reports, including a run that ended with
+    incomplete samples or was interrupted. Raises when it wrote none, for example because [run] directory
+    already holds an earlier run, so that Run all stops here instead of scoring and exporting that run.
+    """
+    summary = run_directory(config_path) / "summary.json"
+    before = _file_state(summary)
+    code = run_cli(executable, "start", "--config", config_path, *(["--resume"] if resume else []), cwd=cwd)
+    if code and _file_state(summary) in (None, before):
+        raise RuntimeError(
+            "The run wrote no results (see the message above), so the cells below would show an earlier run "
+            "or none. To start a new run, set a new [run] directory; to continue the run in that folder, tick RESUME."
+        )
+    return code
+
+
 def show_summary(directory: Path) -> dict:
     """Print the run's headline numbers and the per-sample table from summary.json and metrics.csv."""
     directory = Path(directory)

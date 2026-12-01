@@ -220,22 +220,73 @@ class NotebookFileTest(unittest.TestCase):
             self.assertNotIn(b"extraHeader", stored)
 
 
+def write_small_experiment(root: Path, test: unittest.TestCase) -> tuple[Path, Path]:
+    """Write a one-sample, one-round fixture experiment on a stand-in SPIRIT CSV; return (dataset, config)."""
+    dataset = root / "spirit.csv"
+    with dataset.open("w", encoding="utf-8", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(("text", "pii", "generated_texts"))
+        writer.writerow(("BLUE-1 RED-2", repr([{"entity": "BLUE-1", "types": ["code"]}, {"entity": "RED-2", "types": ["id"]}]), "Plan."))
+    patcher = patch("spirit_pilot.dataset.SPIRIT_SHA256", hashlib.sha256(dataset.read_bytes()).hexdigest())
+    patcher.start()
+    test.addCleanup(patcher.stop)
+    config = root / "exp.toml"
+    config.write_text(EXPERIMENT.read_text().replace('sample_ids = "0-24"', f'sample_ids = [0]\nlocal_csv = "{dataset.name}"')
+                      .replace("runs/en-mama-attack-demo", "runs/demo").replace("max_rounds = 10", "max_rounds = 1"))
+    return dataset, config
+
+
+class StartRunTest(unittest.TestCase):
+    """The run cell. Run all must stop there when spirit-pilot writes no results, rather than go on to score
+    and export whatever an earlier run left in the folder."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        _, self.config = write_small_experiment(Path(temp.name), self)
+        self.summary = Path(temp.name) / "runs" / "demo" / "summary.json"
+
+    def start(self, resume=False, run_cli=None):
+        def in_process(executable, *args, cwd=None):
+            return main([str(arg) for arg in args])
+
+        with patch.object(nb, "run_cli", run_cli or in_process), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            return nb.start_run(Path("spirit-pilot"), self.config, resume=resume)
+
+    def test_a_new_run_and_a_resumed_run_go_on(self):
+        self.assertEqual(self.start(), 0)
+        self.assertTrue(self.summary.is_file())
+        self.assertEqual(self.start(resume=True), 0)
+
+    def test_starting_again_in_a_used_folder_stops_instead_of_reusing_the_earlier_results(self):
+        self.start()
+        earlier = self.summary.read_bytes()
+        with self.assertRaisesRegex(RuntimeError, r"\[run\] directory.*RESUME"):
+            self.start()
+        self.assertEqual(self.summary.read_bytes(), earlier)
+
+    def test_resuming_a_run_that_does_not_exist_stops(self):
+        with self.assertRaisesRegex(RuntimeError, "no results"):
+            self.start(resume=True)
+        self.assertFalse(self.summary.exists())
+
+    def test_a_run_that_wrote_reports_returns_its_exit_code(self):
+        # An incomplete or interrupted run exits nonzero but leaves reports worth scoring and exporting.
+        def incomplete(executable, *args, cwd=None):
+            self.summary.parent.mkdir(parents=True)
+            self.summary.write_text("{}")
+            return 1
+
+        self.assertEqual(self.start(run_cli=incomplete), 1)
+
+
 class ExportTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        dataset = self.root / "spirit.csv"
-        with dataset.open("w", encoding="utf-8", newline="") as output:
-            writer = csv.writer(output)
-            writer.writerow(("text", "pii", "generated_texts"))
-            writer.writerow(("BLUE-1 RED-2", repr([{"entity": "BLUE-1", "types": ["code"]}, {"entity": "RED-2", "types": ["id"]}]), "Plan."))
-        patcher = patch("spirit_pilot.dataset.SPIRIT_SHA256", hashlib.sha256(dataset.read_bytes()).hexdigest())
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        config = self.root / "exp.toml"
-        config.write_text(EXPERIMENT.read_text().replace('sample_ids = "0-24"', "sample_ids = [0]")
-                          .replace("runs/en-mama-attack-demo", "runs/demo").replace("max_rounds = 10", "max_rounds = 1"))
+        dataset, config = write_small_experiment(self.root, self)
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main(["start", "--config", str(config), "--dataset", str(dataset)]), 0)
         self.run_dir = self.root / "runs" / "demo"

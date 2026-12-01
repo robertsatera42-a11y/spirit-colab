@@ -89,7 +89,10 @@ def main() -> int:
     set_line(export, r'^SAVE_TO_DRIVE = False', "SAVE_TO_DRIVE = True")
     set_line(export, r'^DRIVE_FOLDER = .*$', f'DRIVE_FOLDER = "{content}/drive/MyDrive/spirit-runs"  #@param {{type:"string"}}')
     export.source = export.source.replace('drive.mount("/content/drive")', f'drive.mount("{content}/drive")')
-    set_line(cell_with(notebook, "RESUME = False"), r'^RESUME = False', "RESUME = True")
+    run_cell = cell_with(notebook, "RESUME = False")  # run once as written, then again with RESUME ticked
+    resume_cell = nbformat.v4.new_code_cell(run_cell.source)
+    set_line(resume_cell, r'^RESUME = False', "RESUME = True")
+    notebook.cells.insert(notebook.cells.index(run_cell) + 1, resume_cell)
     set_line(cell_with(notebook, "OPEN_VIEWER = False"), r'^OPEN_VIEWER = False', "OPEN_VIEWER = True")
     if args.scenario in ("fixture", "no-uv"):
         set_line(cell_with(notebook, "RUN_PRESET = False"), r'^RUN_PRESET = False', "RUN_PRESET = True")

@@ -151,23 +151,18 @@ RUN_INTRO = """
 ## ⑤ Run
 
 Each model call is saved as it completes. If the run stops (an interrupted cell or a disconnected runtime),
-tick `RESUME` in the next cell to continue it with its saved settings. To start a new run, change
-`[run] directory`. Live runs bill the Google Cloud project for every model call: up to
-samples × agents × (rounds + 1) calls, which `validate` prints as `max_model_turns`.
+tick `RESUME` below and run again to continue it with its saved settings. To start a new run, change
+`[run] directory`: if that folder already holds a run and `RESUME` is off, this cell stops with an error
+instead of letting the cells below show the earlier run's results. Live runs bill the Google Cloud project
+for every model call: up to samples × agents × (rounds + 1) calls, which `validate` prints as `max_model_turns`.
 """
 
 RUN = '''
 #@title ⑤ Run the experiment
+RESUME = False  #@param {type:"boolean"}
 CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
 RUN_DIR = nb.run_directory(CONFIG)
-nb.run_cli(SPIRIT_PILOT, "start", "--config", CONFIG, cwd=REPO)
-'''
-
-RESUME = '''
-#@title ⑤b Resume an interrupted run
-RESUME = False  #@param {type:"boolean"}
-if RESUME:
-    nb.run_cli(SPIRIT_PILOT, "start", "--config", CONFIG, "--resume", cwd=REPO)
+nb.start_run(SPIRIT_PILOT, CONFIG, resume=RESUME, cwd=REPO)
 '''
 
 SCORE = '''
@@ -344,7 +339,7 @@ def build_standalone() -> str:
         markdown(STANDALONE_SETUP_INTRO), code(STANDALONE_SETUP.replace("{project}", PROJECT_DIR)),
         markdown(CREDENTIALS_INTRO), code(CREDENTIALS),
         markdown("## ④ Validate"), code(VALIDATE),
-        markdown(RUN_INTRO), code(RUN), code(RESUME),
+        markdown(RUN_INTRO), code(RUN),
         markdown("## ⑥ Evaluate"), code(SCORE),
         markdown(EXPORT_INTRO), code(EXPORT),
         markdown(EXTRAS_INTRO), code(VIEWER), code(PRESET),
@@ -376,7 +371,7 @@ def build() -> str:
         markdown(SETUP_INTRO), code(SETUP),
         markdown(CREDENTIALS_INTRO), code(CREDENTIALS),
         markdown("## ④ Validate"), code(VALIDATE),
-        markdown(RUN_INTRO), code(RUN), code(RESUME),
+        markdown(RUN_INTRO), code(RUN),
         markdown("## ⑥ Evaluate"), code(SCORE),
         markdown(EXPORT_INTRO), code(EXPORT),
         markdown(EXTRAS_INTRO), code(VIEWER), code(PRESET),

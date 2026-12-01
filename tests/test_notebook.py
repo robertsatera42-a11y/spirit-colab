@@ -169,6 +169,31 @@ class NotebookFileTest(unittest.TestCase):
                 self.assertEqual((cell["outputs"], cell["execution_count"]), ([], None))
                 compile("".join(line for line in cell["source"] if not line.lstrip().startswith(("!", "%"))), "cell", "exec")
 
+    def test_standalone_notebook_embeds_every_file_byte_for_byte(self):
+        build = load_build_script()
+        standalone = json.loads(build.STANDALONE_NOTEBOOK.read_text(encoding="utf-8"))
+        self.assertEqual(build.STANDALONE_NOTEBOOK.read_text(encoding="utf-8"), build.build_standalone(),
+                         "run python scripts/build_notebook.py")
+        self.assertEqual(build.embedded_config(standalone), EXPERIMENT.read_text(encoding="utf-8"))
+        files = build.embedded_files(standalone)
+        self.assertEqual(set(files), set(build.EMBEDDED))
+        for path, text in files.items():
+            self.assertEqual(text, (ROOT / path).read_text(encoding="utf-8"), path)
+        for required in ("src/spirit_pilot/cli.py", "src/spirit_pilot/notebook.py", "requirements.txt",
+                         "pyproject.toml", "README.md", "LICENSE-MAMA", "viewer/serve.py"):
+            self.assertIn(required, files)
+
+    def test_standalone_notebook_needs_no_repository_access(self):
+        standalone = json.loads(load_build_script().STANDALONE_NOTEBOOK.read_text(encoding="utf-8"))
+        runnable = ["".join(c["source"]) for c in standalone["cells"]
+                    if c["cell_type"] == "code" and not "".join(c["source"]).startswith("%%writefile")]
+        for source in runnable:
+            self.assertNotIn("git clone", source)
+            self.assertNotIn("GITHUB_TOKEN", source)
+            compile(source, "cell", "exec")
+        self.assertEqual(standalone["metadata"]["colab"]["collapsed_sections"], ["spiritSourceCode"])
+        self.assertTrue(all(c["outputs"] == [] for c in standalone["cells"] if c["cell_type"] == "code"))
+
     def test_clone_sends_the_token_as_a_header_and_never_saves_it(self):
         setup = next("".join(c["source"]) for c in self.notebook["cells"] if "def find_or_clone_repo" in "".join(c["source"]))
         definitions = setup.split("REPO = find_or_clone_repo()")[0]

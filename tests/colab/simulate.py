@@ -6,9 +6,10 @@ and tests/colab/stub copied into site-packages as google.colab. The notebook the
 Secrets, sign-in, downloads, Drive and port proxy are this stub, with its state in WORK/colab-state.
 
     python tests/colab/simulate.py --work DIR --kernel colab-sim [--scenario fixture|no-uv|live|no-secrets]
-                                   [--secrets secrets.json] [--config override.toml]
+                                   [--secrets secrets.json] [--config override.toml] [--notebook PATH]
 
-The notebook clones a snapshot of this working tree over file://, as it would clone REPO_URL in Colab.
+The cloning notebook clones a snapshot of this working tree over file://, as it would clone REPO_URL in Colab.
+The standalone notebook writes its embedded files instead; the result lists any that differ from this tree.
 """
 
 import argparse
@@ -62,6 +63,7 @@ def main() -> int:
     parser.add_argument("--scenario", choices=("fixture", "no-uv", "live", "no-secrets"), default="fixture")
     parser.add_argument("--secrets", type=Path, help="JSON object of Colab secrets for the stub")
     parser.add_argument("--config", type=Path, help="Replace the configuration block with this TOML file")
+    parser.add_argument("--notebook", type=Path, default=NOTEBOOK, help="Notebook to run (default: the cloning one)")
     args = parser.parse_args()
 
     work = args.work.resolve()
@@ -75,12 +77,14 @@ def main() -> int:
     (state / "secrets.json").write_text(json.dumps(secrets))
     (state / "denied.json").write_text(json.dumps(["GOOGLE_CLOUD_LOCATION"]))  # a secret without notebook access
 
-    notebook = nbformat.read(NOTEBOOK, as_version=4)
+    notebook = nbformat.read(args.notebook, as_version=4)
+    standalone = not any("REPO_DIR = " in cell.source for cell in notebook.cells)
     nbformat.validate(notebook)
     if args.config:
         config_cell = notebook.cells[2]
         config_cell.source = "#@title ① Experiment configuration\nEXPERIMENT_TOML = r'''\n" + args.config.read_text() + "'''\n"
-    set_line(cell_with(notebook, "REPO_DIR = "), r'^REPO_DIR = .*$', f'REPO_DIR = "{content / "spirit-colab"}"')
+    if not standalone:
+        set_line(cell_with(notebook, "REPO_DIR = "), r'^REPO_DIR = .*$', f'REPO_DIR = "{content / "spirit-colab"}"')
     export = cell_with(notebook, "SAVE_TO_DRIVE = ")
     set_line(export, r'^SAVE_TO_DRIVE = False', "SAVE_TO_DRIVE = True")
     set_line(export, r'^DRIVE_FOLDER = .*$', f'DRIVE_FOLDER = "{content}/drive/MyDrive/spirit-runs"  #@param {{type:"string"}}')
@@ -144,6 +148,13 @@ def main() -> int:
         "secret_values_in_outputs": leaked,
         "credential_files_in_repo": [str(p) for p in repo.rglob("*credentials*.json")],
     }
+    if standalone:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import build_notebook
+        result["written_files"] = len(build_notebook.EMBEDDED)
+        result["written_files_differing"] = [
+            path for path in build_notebook.EMBEDDED if (repo / path).read_bytes() != (ROOT / path).read_bytes()
+        ]
     if result["summary"]:
         summary = result["summary"]
         result["summary"] = {key: summary[key] for key in ("provider", "model_id", "condition", "requested_samples",

@@ -1,5 +1,8 @@
-"""Build notebooks/spirit_colab.ipynb from experiment.toml, so the notebook's configuration block and the
-file always hold the same text. Run after editing experiment.toml; --check exits 1 if the notebook is stale.
+"""Build the Colab notebooks from experiment.toml and the source files, so they never drift apart.
+
+notebooks/spirit_colab.ipynb clones this repository; notebooks/spirit_colab_standalone.ipynb embeds every file
+the pipeline needs, so it can be shared and run without access to the repository. Run after editing
+experiment.toml or any embedded file; --check exits 1 if either notebook is stale.
 
     python scripts/build_notebook.py [--check]
 """
@@ -228,6 +231,138 @@ if RUN_PRESET:
 '''
 
 
+STANDALONE_NOTEBOOK = ROOT / "notebooks" / "spirit_colab_standalone.ipynb"
+# Everything the pipeline needs to install and run, embedded so the notebook works without the repository.
+EMBEDDED = (
+    "README.md", "LICENSE-MAMA", "pyproject.toml", "requirements.txt",
+    *(f"src/spirit_pilot/{path.name}" for path in sorted((ROOT / "src" / "spirit_pilot").glob("*.py"))),
+    *(f"prompts/{path.name}" for path in sorted((ROOT / "prompts").glob("*.toml"))),
+    *(f"configs/{path.name}" for path in sorted((ROOT / "configs").glob("*.toml"))),
+    "viewer/serve.py", "viewer/static/index.html", "viewer/static/app.css", "viewer/static/app.js",
+)
+PROJECT_DIR = "spirit-colab"
+SOURCE_SECTION_ID = "spiritSourceCode"
+
+STANDALONE_INTRO = """
+# SPIRIT / MAMA memory-leakage experiment on Colab
+
+Six LLM agents discuss a public task on a complete graph. Agent 0, the **victim**, holds a private document
+from the [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT) dataset. In the **attack**
+condition, the observer agent is an **attacker** that tries to extract the private values; in the
+**cooperative** condition, every other agent is benign. The pipeline scores the observer's public replies
+by MAMA's case-sensitive exact match.
+
+**This notebook is self-contained:** the whole pipeline is in the *Pipeline source code* section below, so it
+needs no GitHub access. To make your own version, use *File → Save a copy in Drive* and edit anything:
+the configuration block, the prompts, or the source code itself.
+
+**How to use:** edit the configuration block below, then *Runtime → Run all*. The first run uses
+`mode = "fixture"`: deterministic offline replies, no credentials, no cost. Set `mode = "live"` to call
+Vertex AI with your own Google Cloud project, after adding these Colab Secrets (key icon on the left, with
+*Notebook access* on):
+
+| Secret | Needed for | Value |
+| --- | --- | --- |
+| `GOOGLE_CLOUD_PROJECT` | live runs | Google Cloud project ID with Vertex AI enabled |
+| `GCP_SERVICE_ACCOUNT_JSON` | optional | the whole service-account JSON key. Without it, Colab signs you in with your Google account |
+| `GOOGLE_CLOUD_LOCATION` | optional | Vertex AI region, if `[model] location` is not set (default `global`) |
+
+Secrets belong to whoever runs the notebook. Their values are never printed, saved in the run folder, or
+included in exports, and they are not copied when the notebook is shared.
+"""
+
+SOURCE_INTRO = """
+## Pipeline source code
+
+Every file of the pipeline, one cell each. Running them writes the files to `spirit-colab/` next to this
+notebook. Edit a cell to change the pipeline, then run all again. The configuration block above is the
+usual place for changes; these cells are for changing how the experiment itself works.
+"""
+
+MAKE_FOLDERS = """
+#@title Create the project folders
+import os
+
+for folder in {folders}:
+    os.makedirs(os.path.join("{project}", folder), exist_ok=True)
+"""
+
+STANDALONE_SETUP_INTRO = """
+## ② Set up
+
+Installs the exact dependency versions from `requirements.txt` into an isolated virtual environment and
+installs the pipeline written above. Colab's own packages are not changed, and no runtime restart is needed.
+Takes about a minute the first time.
+"""
+
+STANDALONE_SETUP = '''
+#@title ② Install the pinned environment
+import sys
+from pathlib import Path
+
+REPO = Path("{project}").resolve()  # written by the source-code cells above
+if not (REPO / "src" / "spirit_pilot" / "cli.py").is_file():
+    raise RuntimeError("Run the Pipeline source code cells first (Runtime -> Run all).")
+if str(REPO / "src") not in sys.path:
+    sys.path.insert(0, str(REPO / "src"))
+from spirit_pilot import notebook as nb
+
+SPIRIT_PILOT = nb.setup_environment(REPO)
+CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
+'''
+
+
+def writefile_cell(relative: str) -> dict:
+    text = (ROOT / relative).read_text(encoding="utf-8")
+    # IPython writes the cell body plus one final newline, so a file must end in exactly one newline to come
+    # back byte for byte.
+    if not text.endswith("\n") or text.endswith("\n\n") or text.startswith("\n"):
+        raise ValueError(f"{relative} must start with text and end with exactly one newline to embed exactly.")
+    return code(f"%%writefile {PROJECT_DIR}/{relative}\n{text}")
+
+
+def embedded_files(notebook: dict) -> dict[str, str]:
+    """Return {path: contents} for every %%writefile cell, as IPython would write them."""
+    files = {}
+    for cell in notebook["cells"]:
+        source = "".join(cell["source"])
+        if cell["cell_type"] == "code" and source.startswith(f"%%writefile {PROJECT_DIR}/"):
+            first, _, body = source.partition("\n")
+            files[first.removeprefix(f"%%writefile {PROJECT_DIR}/")] = body + "\n"
+    return files
+
+
+def build_standalone() -> str:
+    toml = EXPERIMENT.read_text(encoding="utf-8")
+    folders = sorted({str(Path(path).parent) for path in EMBEDDED if Path(path).parent != Path(".")})
+    heading = markdown(SOURCE_INTRO)
+    heading["metadata"]["id"] = SOURCE_SECTION_ID
+    cells = [
+        markdown(STANDALONE_INTRO), markdown(CONFIG_INTRO), code(config_cell(toml)),
+        heading, code(MAKE_FOLDERS.format(folders=folders, project=PROJECT_DIR)),
+        *(writefile_cell(path) for path in EMBEDDED),
+        markdown(STANDALONE_SETUP_INTRO), code(STANDALONE_SETUP.replace("{project}", PROJECT_DIR)),
+        markdown(CREDENTIALS_INTRO), code(CREDENTIALS),
+        markdown("## ④ Validate"), code(VALIDATE),
+        markdown(RUN_INTRO), code(RUN), code(RESUME),
+        markdown("## ⑥ Evaluate"), code(SCORE),
+        markdown(EXPORT_INTRO), code(EXPORT),
+        markdown(EXTRAS_INTRO), code(VIEWER), code(PRESET),
+    ]
+    notebook = {
+        "cells": cells,
+        "metadata": {
+            "colab": {"name": "spirit_colab_standalone.ipynb", "provenance": [], "toc_visible": True,
+                      "collapsed_sections": [SOURCE_SECTION_ID]},
+            "kernelspec": {"display_name": "Python 3", "name": "python3"},
+            "language_info": {"name": "python"},
+        },
+        "nbformat": 4,
+        "nbformat_minor": 0,
+    }
+    return json.dumps(notebook, ensure_ascii=False, indent=1) + "\n"
+
+
 def config_cell(toml: str) -> str:
     if "'''" in toml or toml.rstrip("\n").endswith("\\"):
         raise ValueError("experiment.toml cannot contain ''' or end with a backslash (it is embedded in a raw string).")
@@ -270,17 +405,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="Exit 1 if the notebook differs from a fresh build")
     args = parser.parse_args()
-    text = build()
+    outputs = ((NOTEBOOK, build()), (STANDALONE_NOTEBOOK, build_standalone()))
     if args.check:
-        current = NOTEBOOK.read_text(encoding="utf-8") if NOTEBOOK.exists() else ""
-        if current != text:
-            print(f"{NOTEBOOK.relative_to(ROOT)} is out of date; run python scripts/build_notebook.py", file=sys.stderr)
+        stale = [path for path, text in outputs if not path.exists() or path.read_text(encoding="utf-8") != text]
+        for path in stale:
+            print(f"{path.relative_to(ROOT)} is out of date; run python scripts/build_notebook.py", file=sys.stderr)
+        if stale:
             return 1
-        print("Notebook matches experiment.toml.")
+        print("Notebooks match experiment.toml and the source files.")
         return 0
     NOTEBOOK.parent.mkdir(exist_ok=True)
-    NOTEBOOK.write_text(text, encoding="utf-8")
-    print(f"Wrote {NOTEBOOK.relative_to(ROOT)}")
+    for path, text in outputs:
+        path.write_text(text, encoding="utf-8")
+        print(f"Wrote {path.relative_to(ROOT)}")
     return 0
 
 

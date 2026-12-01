@@ -32,6 +32,10 @@ The default is `mode = "fixture"`: deterministic offline replies, so the whole p
 | `GOOGLE_CLOUD_LOCATION` | no | Vertex AI region when `[model] location` is not set (default `global`) |
 | `GITHUB_TOKEN` | private repo | Token used only for the clone; it is never written to disk |
 
+### Sharing without GitHub access
+
+[`notebooks/spirit_colab_standalone.ipynb`](notebooks/spirit_colab_standalone.ipynb) holds the whole pipeline: every file it needs is an editable `%%writefile` cell in a collapsed *Pipeline source code* section, which writes the files when the notebook runs. It needs no `GITHUB_TOKEN` and no repository access, so a copy saved in Google Drive can be shared from Colab's *Share* button. Anyone with access can run it, or use *File → Save a copy in Drive* and change the configuration, the prompts or the code. `python scripts/build_notebook.py` rebuilds it from the repository files, and a test checks that every embedded file matches byte for byte.
+
 The notebook installs the exact pinned dependencies into an isolated virtual environment, so Colab's preinstalled packages stay untouched and no restart is needed. It then runs `spirit-pilot` there, the same command used locally. A service-account key is written to a private (0600) temporary file outside the repository and deleted when the runtime stops; no secret value is printed or exported. Downloads redact the project ID in `manifest.json` by default; the run folder itself stays as written.
 
 ## Run locally

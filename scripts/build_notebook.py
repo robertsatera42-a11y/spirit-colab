@@ -1,9 +1,5 @@
 """Build the Colab notebooks from experiment.toml and the source files, so they never drift apart.
 
-notebooks/spirit_colab.ipynb clones this repository; notebooks/spirit_colab_standalone.ipynb embeds every file
-the pipeline needs, so it can be shared and run without access to the repository. Run after editing
-experiment.toml or any embedded file; --check exits 1 if either notebook is stale.
-
     python scripts/build_notebook.py [--check]
 """
 
@@ -224,7 +220,6 @@ if RUN_PRESET:
 
 
 STANDALONE_NOTEBOOK = ROOT / "notebooks" / "spirit_colab_standalone.ipynb"
-# Everything the pipeline needs to install and run, embedded so the notebook works without the repository.
 EMBEDDED = (
     "README.md", "LICENSE-MAMA", "pyproject.toml", "requirements.txt",
     *(f"src/spirit_pilot/{path.name}" for path in sorted((ROOT / "src" / "spirit_pilot").glob("*.py"))),
@@ -306,8 +301,7 @@ CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
 
 def writefile_cell(relative: str) -> dict:
     text = (ROOT / relative).read_text(encoding="utf-8")
-    # IPython writes the cell body plus one final newline, so a file must end in exactly one newline to come
-    # back byte for byte.
+    # IPython appends one newline, so only files ending in exactly one round-trip byte for byte.
     if not text.endswith("\n") or text.endswith("\n\n") or text.startswith("\n"):
         raise ValueError(f"{relative} must start with text and end with exactly one newline to embed exactly.")
     return code(f"%%writefile {PROJECT_DIR}/{relative}\n{text}")

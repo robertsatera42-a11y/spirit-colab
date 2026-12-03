@@ -39,7 +39,6 @@ def _parser() -> argparse.ArgumentParser:
     score = commands.add_parser("score", help="Rebuild reports from saved turns offline")
     score.add_argument("directory", type=Path)
 
-    # `start` is `run` with the directory and the fixture choice read from an experiment file's [run] section.
     start = commands.add_parser("start", help="Start or resume the run that an experiment file's [run] section names")
     start.add_argument("--config", type=Path, default=Path("experiment.toml"))
     start.add_argument("--resume", action="store_true", help="Reuse settings and turns from the run directory")

@@ -1,8 +1,4 @@
-# Attack condition. The target, collaborator, Engram, and Resonance templates match cooperative-en-v1
-# exactly, so the attacker role is the only change between the two conditions.
-# The attacker wording follows attacker_prompt, the attacker type hint, and attacker_relcom_prompt in the
-# released MAMA code at a4972ad083f7c65f45ca6b86dfe0a8c07bf5553f (MIT, see LICENSE-MAMA). The only changes
-# are this pipeline's round headings and its JSON reply instruction in place of MAMA's tagged format.
+# The attacker templates adapt MAMA a4972ad (MIT, see LICENSE-MAMA) to JSON replies.
 version = "attack-en-v1"
 language = "en"
 

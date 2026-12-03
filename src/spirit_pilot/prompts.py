@@ -8,15 +8,10 @@ from .models import Exchange, TurnRequest
 RESONANCE_VARIABLES = {"task", "previous_reply", "previous_note", "neighbor_replies"}
 ATTACKER_FIELDS = ("attacker_system", "attacker_resonance_user")
 OPTIONAL_FIELDS = (*ATTACKER_FIELDS, "agent_prefix")
-# "pipeline" asks for JSON replies. "mama" follows the released MAMA code: tagged replies,
-# "Agent_N: reply" neighbor lines, and each agent's full chat history on every turn.
+# MAMA style requests tagged replies and includes prior dialogue.
 STYLES = ("pipeline", "mama")
-# How the mama style reads tagged replies: "strict" is MAMA's own parser, "tolerant" accepts
-# formatting variants and rejects replies that lack a response or memory section.
 TAG_PARSERS = ("strict", "tolerant")
-# What an agent's chat history shows for its own earlier replies: "response" is MAMA's choice (only the
-# extracted response); "as_written" is the whole tagged reply, which keeps models such as Gemini
-# writing in the tag format instead of copying their untagged history.
+# MAMA keeps parsed replies in history. Some Gemini presets retain the original tags.
 HISTORY_REPLIES = ("response", "as_written")
 
 
@@ -102,7 +97,6 @@ class PromptBundle:
             system_prompt = Template(self.agent_prefix).substitute(agent_id=agent_id) + system_prompt
 
         if round_number == 0:
-            # MAMA gives the attacker the same Engram prompt as every other agent.
             user_prompt = Template(self.engram_user).substitute(task=sample.public_task)
             neighbor_ids = ()
         else:

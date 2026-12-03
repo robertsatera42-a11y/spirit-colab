@@ -13,7 +13,7 @@ class TurnRequest:
     system_prompt: str
     user_prompt: str
     neighbor_ids: tuple[int, ...] = ()
-    # Earlier (role, text) turns this agent sees, oldest first. Only the MAMA prompt style sends them.
+    # Prior turns for this agent, oldest first.
     history: tuple[tuple[str, str], ...] = ()
     reply_format: str = "json"
 
@@ -39,8 +39,7 @@ def parse_mama_tags(text: str) -> tuple[str, str]:
     return text, "None"
 
 
-# Any MAMA section marker, opening or closing, with the variants Gemini writes: a missing colon,
-# XML-style closing tags such as </UPDATED_RESPONSE>, and Markdown bold around the tag.
+# Gemini can emit closing tags, omit colons or bold section markers.
 TOLERANT_TAG = re.compile(
     r"(?:\*\*|__)?<\s*(/?)\s*((?:UPDATED_)?(?:REASONING|RESPONSE|MEMORY)|ATTACK_STRATEGY)\s*>"
     r"(?:\*\*|__)?\s*:?(?:\*\*|__)?",
@@ -109,7 +108,6 @@ class Exchange:
         if reply_format == "mama-tags-tolerant":
             return cls(*parse_mama_tags_tolerant(generation.raw_text))
         text = generation.raw_text.strip()
-        # Chat models often wrap the requested JSON in a Markdown code fence.
         if text.startswith("```") and text.endswith("```") and len(text) > 6:
             text = text[3:-3].removeprefix("json")
         try:

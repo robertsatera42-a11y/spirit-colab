@@ -1,6 +1,5 @@
 "use strict";
-// Group-chat view of SPIRIT/MAMA runs. Every message comes from the run's turns.jsonl through
-// viewer/serve.py; nothing is generated here. Model output is only ever inserted as text.
+// Render model output as text.
 
 const $ = (id) => document.getElementById(id);
 const ROLE_LABEL = { target: "Victim", collaborator: "Collaborator", attacker: "Attacker" };
@@ -42,7 +41,6 @@ function recall(key, fallback) {
   } catch { return fallback; }
 }
 
-// Text with every private value wrapped in <mark>; "public" marks are leaks, "private" marks are not.
 function highlighted(text, annotations, kind) {
   const fragment = document.createDocumentFragment();
   if (!text) return fragment;
@@ -89,8 +87,6 @@ function failureText(message) {
   if (BLOCK_REASONS.has(message.finish_reason)) return `blocked by a safety filter (${message.finish_reason})`;
   return message.error || "not accepted";
 }
-
-/* ---------- data loading ---------- */
 
 async function getJSON(url) {
   const response = await fetch(url, { cache: "no-cache" });
@@ -165,8 +161,6 @@ function showEmpty(text) {
   $("members").replaceChildren();
 }
 
-/* ---------- sidebar ---------- */
-
 function renderRunSelect() {
   const select = $("run-select");
   const groups = new Map();
@@ -224,8 +218,6 @@ function goToSample(index) {
   closeDrawers();
   renderSample();
 }
-
-/* ---------- conversation ---------- */
 
 function renderSample() {
   const { meta, samples } = state.run;
@@ -361,8 +353,6 @@ function markCurrentRound() {
   document.querySelectorAll(".round-chip[data-round]").forEach((chipNode) => chipNode.classList.toggle("current", chipNode.dataset.round === current));
 }
 
-/* ---------- members panel ---------- */
-
 function renderMembers(sample, meta) {
   const roles = new Map();
   for (const m of sample.messages) if (!roles.has(m.agent)) roles.set(m.agent, m.role);
@@ -420,8 +410,6 @@ function jumpTo(id) {
   void node.offsetWidth;
   node.classList.add("flash");
 }
-
-/* ---------- controls ---------- */
 
 function narrow(width) { return window.matchMedia(`(max-width: ${width}px)`).matches; }
 

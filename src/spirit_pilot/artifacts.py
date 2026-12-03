@@ -147,7 +147,6 @@ def _transcript(sample: Sample, manifest: dict, records: list[TurnRecord]) -> st
 
 
 FAILURE_KINDS = ("format", "truncated", "blocked", "network", "rate_limit", "access", "other")
-# Finish reasons that mean the provider's safety or content filters stopped the reply.
 BLOCK_REASONS = {
     "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "MODEL_ARMOR", "JAILBREAK",
 }

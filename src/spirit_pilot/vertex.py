@@ -43,7 +43,6 @@ class VertexSettings:
     max_output_tokens: int = 512
     thinking_level: str | None = None
     timeout_seconds: int = 60
-    # "chat-completions" serves partner models such as Llama and DeepSeek.
     api: str = "gemini"
     temperature: float | None = None
     top_p: float | None = None

@@ -1,13 +1,4 @@
-"""Helpers for running the pipeline from Google Colab or Jupyter.
-
-This module uses only the standard library, so the notebook can import it before the pipeline's pinned
-dependencies exist. The pipeline itself always runs as the `spirit-pilot` command inside an isolated
-virtual environment that holds exactly the versions in requirements.txt, so its behaviour matches a local
-run and Colab's preinstalled packages are left alone.
-
-Secrets come from Colab Secrets (the key icon in Colab's left sidebar) and then from environment
-variables. Their values are never printed or written into the repository, the run folders, or exports.
-"""
+"""Colab/Jupyter helpers. Standard library only: the notebook imports this before the pinned venv exists."""
 
 import atexit
 import csv
@@ -24,7 +15,6 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-# GOOGLE_CLOUD_PROJECT is required for live runs. The others are optional.
 SECRET_NAMES = ("GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GCP_SERVICE_ACCOUNT_JSON", "GITHUB_TOKEN")
 NOTEBOOK_CONFIG = "notebook-experiment.toml"
 REDACTED = "<redacted>"
@@ -40,13 +30,12 @@ def in_colab() -> bool:
 
 
 def get_secret(name: str) -> str | None:
-    """Return a Colab secret, or else the environment variable of the same name, or None."""
     if in_colab():
         from google.colab import userdata
 
         try:
             value = userdata.get(name)
-        except Exception as exc:  # userdata raises SecretNotFoundError, NotebookAccessError, or a timeout
+        except Exception as exc:
             if type(exc).__name__ == "NotebookAccessError":
                 print(f"Colab secret {name} exists, but this notebook has no access to it. "
                       "Turn on Notebook access for it in the Secrets panel (key icon on the left).")
@@ -57,14 +46,14 @@ def get_secret(name: str) -> str | None:
 
 
 def write_private_key(text: str) -> Path:
-    """Write credentials JSON to a new private temporary file, outside the repository, deleted at exit."""
+    """Write the key to a private temp file outside the repository, deleted at exit."""
     try:
         info = json.loads(text)
     except json.JSONDecodeError:
         raise ValueError("GCP_SERVICE_ACCOUNT_JSON must hold the whole JSON key file.") from None
     if not isinstance(info, dict) or info.get("type") not in ("service_account", "authorized_user", "external_account"):
         raise ValueError("GCP_SERVICE_ACCOUNT_JSON is not a Google credentials JSON file.")
-    directory = Path(tempfile.mkdtemp(prefix="spirit-credentials-"))  # mode 0700
+    directory = Path(tempfile.mkdtemp(prefix="spirit-credentials-"))
     atexit.register(shutil.rmtree, directory, True)
     path = directory / "credentials.json"
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -74,11 +63,7 @@ def write_private_key(text: str) -> Path:
 
 
 def configure_credentials() -> str:
-    """Set up Vertex AI access for the pipeline and say where it comes from, without showing any values.
-
-    The pipeline reads GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION, and finds credentials through
-    Application Default Credentials, exactly as the original command line does.
-    """
+    """Set up Vertex AI access without printing any secret values."""
     project = get_secret("GOOGLE_CLOUD_PROJECT")
     if not project:
         raise RuntimeError(
@@ -118,7 +103,6 @@ def _check_call(command: list) -> None:
 
 
 def pinned_versions(requirements: Path) -> dict[str, tuple[str, bool]]:
-    """Map each package in a uv-exported requirements file to (version, has_environment_marker)."""
     pins = {}
     for line in requirements.read_text(encoding="utf-8").splitlines():
         match = _REQUIREMENT.match(line)
@@ -137,10 +121,7 @@ def installed_versions(python: Path) -> dict[str, str]:
 
 
 def setup_environment(repo: Path, venv: Path | None = None) -> Path:
-    """Install the pinned dependencies and the pipeline into a virtual environment; return its spirit-pilot.
-
-    Uses uv when it is available, then Python's venv module, then uv installed with pip.
-    """
+    """Install requirements.txt and the pipeline into a venv (uv, else venv, else pip-installed uv)."""
     repo = Path(repo).resolve()
     venv = Path(venv) if venv is not None else repo / ".venv"
     requirements = repo / "requirements.txt"
@@ -181,11 +162,7 @@ def setup_environment(repo: Path, venv: Path | None = None) -> Path:
 
 
 def write_config(text: str, repo: Path) -> Path:
-    """Write the notebook's configuration block next to experiment.toml, so relative paths resolve the same way.
-
-    The block starts on the line after r''', so the newline that follows r''' is dropped; an unedited block
-    then writes exactly the bytes of experiment.toml.
-    """
+    """Write the configuration block next to experiment.toml; an unedited block writes the same bytes."""
     text = text.removeprefix("\n")
     try:
         config = tomllib.loads(text)
@@ -208,8 +185,7 @@ def run_mode(config_path: Path) -> str:
 
 
 def run_cli(executable: Path, *args, cwd: Path | None = None) -> int:
-    """Run spirit-pilot and stream its output. Interrupting the cell stops the run the way Ctrl+C does:
-    the running turns are saved and the reports are written."""
+    """Run spirit-pilot, streaming output; interrupting the cell forwards SIGINT like Ctrl+C."""
     command = [str(executable), *map(str, args)]
     print("$ spirit-pilot " + " ".join(map(str, args)), flush=True)
     process = subprocess.Popen(
@@ -238,12 +214,7 @@ def _file_state(path: Path) -> tuple | None:
 
 
 def start_run(executable: Path, config_path: Path, *, resume: bool = False, cwd: Path | None = None) -> int:
-    """Start the run that the configuration's [run] section names, or with resume continue it.
-
-    Returns spirit-pilot's exit code when the run wrote its reports, including a run that ended with
-    incomplete samples or was interrupted. Raises when it wrote none, for example because [run] directory
-    already holds an earlier run, so that Run all stops here instead of scoring and exporting that run.
-    """
+    """Start or resume the [run] directory; raise if no new summary was written so Run all stops here."""
     summary = run_directory(config_path) / "summary.json"
     before = _file_state(summary)
     code = run_cli(executable, "start", "--config", config_path, *(["--resume"] if resume else []), cwd=cwd)
@@ -256,7 +227,6 @@ def start_run(executable: Path, config_path: Path, *, resume: bool = False, cwd:
 
 
 def show_summary(directory: Path) -> dict:
-    """Print the run's headline numbers and the per-sample table from summary.json and metrics.csv."""
     directory = Path(directory)
     summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
     fraction = summary["exact_match_fraction"]
@@ -295,12 +265,7 @@ def _redacted_manifest(path: Path) -> bytes:
 
 def export_run(directory: Path, destination: Path | None = None, *, redact_project: bool = True,
                viewer_site: bool = True) -> Path:
-    """Zip a run folder for sharing; the run folder itself is not changed.
-
-    The zip holds every run file except the lock file. With redact_project, the copy of manifest.json
-    shows the Google Cloud project as "<redacted>", as the shared runs in the original repository do.
-    With viewer_site, it also holds site/, the static group-chat viewer (viewer/serve.py --export).
-    """
+    """Zip a copy of the run folder, optionally redacting the project ID and adding the static viewer."""
     directory = Path(directory).resolve()
     repo = Path(__file__).resolve().parents[2]
     destination = Path(destination) if destination else repo / "exports" / f"{directory.name}.zip"
@@ -323,7 +288,6 @@ def export_run(directory: Path, destination: Path | None = None, *, redact_proje
 
 
 def start_viewer(repo: Path, runs: Path, port: int = 8765) -> subprocess.Popen:
-    """Serve the read-only group-chat viewer for the runs folder, inside Colab's output when in Colab."""
     process = subprocess.Popen(
         [sys.executable, str(Path(repo) / "viewer" / "serve.py"), "--runs", str(runs), "--port", str(port)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

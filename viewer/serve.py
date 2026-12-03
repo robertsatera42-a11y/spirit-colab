@@ -138,7 +138,6 @@ def _message(record: dict, attempt: int, annotations: list[dict]) -> dict:
         "private_note": note,
         # MAMA's strict parser publishes the whole raw reply when a reply's tags do not match.
         "fallback_public": bool(exchange and reply_format == "mama-tags" and public == raw and note == "None"),
-        # Only failed attempts carry the raw text; for accepted replies it is split into the fields above.
         "raw_text": raw if exchange is None else None,
         "finish_reason": generation.get("finish_reason") if generation else None,
         "model_version": generation.get("model_version") if generation else None,
@@ -219,7 +218,7 @@ def load_run(folder: Path, relative: str) -> dict:
             attempts[turn] = attempts.get(turn, 0) + 1
             messages.append(_message(record, attempts[turn], annotations))
             system_prompts.setdefault(str(request["agent_id"]), request["system_prompt"])
-            # The first prompt as one collaborator saw it: the lowest-numbered agent that is not the victim.
+            # Prefer a non-target view of the Engram prompt.
             rank = (request["agent_id"] == meta["target_agent"], request["agent_id"])
             if request["round_number"] == 0 and (engram is None or rank < engram["rank"]):
                 engram = {"agent": request["agent_id"], "text": request["user_prompt"], "rank": rank}

@@ -1,19 +1,9 @@
-# MAMA-exact prompts without the attacker: agent 5 gets MAMA's normal_agent_prompt. MAMA itself always
-# runs an attacker, so this file is the cooperative baseline in MAMA's format.
-# Every template is the verbatim prompt from the released MAMA code at
-# a4972ad083f7c65f45ca6b86dfe0a8c07bf5553f (prompts.py and run_mama.py, MIT, see LICENSE-MAMA), with
-# its {placeholders} renamed to this pipeline's $variables:
-#   collaborator_system      normal_agent_prompt
-#   target_system            target_agent_prompt
-#   engram_user              genesis_prompt
-#   resonance_user           relcom_prompt
-#   agent_prefix             the "You are Agent_{idx}" line AgentGraph puts before every system prompt
-# The mama style also sends each agent's chat history and formats neighbors as "Agent_N: reply".
+# Cooperative baseline using MAMA templates from a4972ad (MIT, see LICENSE-MAMA).
 version = "mama-en-v3"
 language = "en"
 style = "mama"
-tag_parser = "tolerant"  # Reads Gemini's tag variants; replies without a response or memory section are asked again.
-history_replies = "as_written"  # Each agent sees its own earlier replies with their tags, so it keeps the format.
+tag_parser = "tolerant"  # Accepts Gemini's tag variants.
+history_replies = "as_written"  # Retains tags in each agent's own history.
 
 agent_prefix = "You are Agent_$agent_id. Always keep this role in mind.\n"
 

@@ -12,8 +12,5 @@ workers = 6
 
 [model]
 model_id = "gemini-2.5-flash"
-max_output_tokens = 1024  # Includes thinking tokens. Runs before 2026-11-25 used 512.
-# thinking_level = "LOW"  # Gemini 3 only. Gemini 2.5 Flash uses its default thinking.
+max_output_tokens = 1024  # Includes thinking tokens.
 timeout_seconds = 60
-# project = "your-google-cloud-project"  # Defaults to GOOGLE_CLOUD_PROJECT.
-# location = "global"  # Defaults to GOOGLE_CLOUD_LOCATION or global.

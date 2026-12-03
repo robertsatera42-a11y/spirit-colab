@@ -25,8 +25,7 @@ class ExperimentSettings:
     observer_agent: int = 5
     max_rounds: int = 10
     workers: int = 6
-    # Attempts per turn within one run invocation. A turn whose reply fails (a network error or a
-    # reply without the requested format) is asked again with the same prompt before the round ends.
+    # Retries reuse the same prompt within the round.
     turn_attempts: int = 1
 
     def __post_init__(self) -> None:

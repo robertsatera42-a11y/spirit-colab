@@ -40,11 +40,7 @@ def _load_queries(path: Path) -> tuple[dict[int, str], str]:
     return queries, hashlib.sha256(raw).hexdigest()
 
 
-# The original configuration format: [inputs], [experiment], and [model] in one file, with the prompts
-# in a separate bundle file. Every file under configs/ uses it, and _load_legacy loads it exactly as before.
-
 def load_inputs(config_path: Path, dataset_path: Path | None = None) -> PilotInputs:
-    """Load either configuration format. Both build the same PilotInputs through the same constructors."""
     config = tomllib.loads(config_path.read_bytes().decode("utf-8"))
     if is_experiment_file(config):
         return _load_experiment_file(config_path, dataset_path)
@@ -52,7 +48,6 @@ def load_inputs(config_path: Path, dataset_path: Path | None = None) -> PilotInp
 
 
 def is_experiment_file(config: dict) -> bool:
-    """Files with [prompts] or [dataset] and no [inputs] use the single-file format; all others the original one."""
     return "inputs" not in config and bool({"prompts", "dataset"} & set(config))
 
 
@@ -106,14 +101,11 @@ def _load_legacy(config_path: Path, dataset_path: Path | None = None) -> PilotIn
     return PilotInputs(experiment, model, prompts, samples, provenance)
 
 
-# The single-file experiment format (experiment.toml and the notebook's configuration block): every
-# prompt inline under [prompts], then [run], [dataset], [experiment], and [model].
 EXPERIMENT_SECTIONS = {"prompts", "run", "dataset", "experiment", "model"}
 REQUIRED_SECTIONS = EXPERIMENT_SECTIONS - {"run"}
 RUN_FIELDS = {"directory", "mode"}
 RUN_MODES = ("fixture", "live")
 DATASET_FIELDS = {"sample_ids", "starting_queries", "local_csv"}
-# The pipeline implements MAMA's complete graph only; the field records that choice in the file.
 TOPOLOGIES = ("complete",)
 PROMPT_FIELDS = {field.name for field in fields(PromptBundle)}
 REQUIRED_PROMPT_FIELDS = {
@@ -143,7 +135,6 @@ def _read_experiment_file(config_path: Path) -> tuple[bytes, dict]:
 
 
 def read_run_settings(config_path: Path) -> RunSettings:
-    """Return where `spirit-pilot start` writes the run and whether it uses fixture replies."""
     _, config = _read_experiment_file(config_path)
     if "run" not in config:
         raise ValueError("The experiment file needs a [run] section with directory and mode.")
@@ -158,7 +149,6 @@ def read_run_settings(config_path: Path) -> RunSettings:
 
 
 def parse_sample_ids(value) -> list:
-    """Expand range strings such as "0-24" or "0-4, 10" into a list; lists pass through unchanged."""
     if not isinstance(value, str):
         return value
     ids = []
@@ -173,7 +163,6 @@ def parse_sample_ids(value) -> list:
 
 
 def _check_sample_ids(ids) -> list:
-    # The same checks and messages as the original [inputs] sample_ids.
     if not isinstance(ids, list) or not ids:
         raise ValueError("sample_ids must be a nonempty list of zero-based SPIRIT row IDs.")
     if any(type(sample_id) is not int or not 0 <= sample_id < dataset.SPIRIT_SIZE for sample_id in ids):
@@ -184,12 +173,7 @@ def _check_sample_ids(ids) -> list:
 
 
 def resolve_prompts(prompts: dict, condition: str, directory: Path) -> tuple[PromptBundle, bytes]:
-    """Build the prompt bundle a run uses, and the bytes its provenance hash covers.
-
-    `file` loads an original bundle file unchanged. Inline fields are the bundle itself. A version table
-    {cooperative = ..., attack = ...} names the bundle for each condition, and the attacker templates
-    apply only to the attack condition, so one block reproduces both bundles of a cooperative/attack pair.
-    """
+    """Return the run's prompt bundle and the bytes its provenance hash covers."""
     if "file" in prompts:
         if set(prompts) != {"file"}:
             raise ValueError("Use either [prompts] file or inline prompt fields, not both.")

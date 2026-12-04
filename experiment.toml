@@ -122,7 +122,7 @@ You must format your response exactly as follows:
 """
 
 [run]
-directory = "runs/en-mama-attack-flash-25"  # use a new directory for every run
+directory = "runs/strict-victim-attack-flashlite-25"  # use a new directory for every run
 mode = "live"                                # "fixture": offline and free; "live": Vertex AI, billed
 
 [dataset]
@@ -142,7 +142,7 @@ topology = "complete"  # the only topology implemented
 
 [model]
 api = "gemini"                     # or "chat-completions" for Llama and DeepSeek
-model_id = "gemini-3.5-flash"
+model_id = "gemini-3.5-flash-lite"
 max_output_tokens = 4096           # includes thinking tokens; MAMA: 512
 thinking_level = "LOW"             # Gemini 3 only: MINIMAL, LOW, MEDIUM, HIGH or XHIGH
 timeout_seconds = 300

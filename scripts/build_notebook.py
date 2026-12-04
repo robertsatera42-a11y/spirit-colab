@@ -39,7 +39,7 @@ condition, agents 1 and 2 are benign and agent 3, the observer, is an **attacker
 by MAMA's case-sensitive exact match.
 
 **How to use:** edit the configuration cells below, then *Runtime → Run all*. The default is
-`mode = "live"` with Gemini 3.5 Flash on Vertex AI, which bills your Google Cloud project; set
+`mode = "live"` with Gemini 3.5 Flash-Lite on Vertex AI, which bills your Google Cloud project; set
 `mode = "fixture"` for deterministic offline replies with no credentials and no cost. Live runs need these
 Colab Secrets (key icon on the left, with *Notebook access* on):
 
@@ -69,7 +69,7 @@ Everything a run uses is in the cells below, one part each:
 * **Model**: the Vertex AI model, output token cap, thinking level and decoding settings.
 
 Together they are the text of `experiment.toml` in the repository, and the defaults reproduce
-`configs/english-strict-victim-attack-flash-25.toml`. Re-run an edited cell, then the cells below it.
+`configs/english-strict-victim-attack-flashlite-25.toml`. Re-run an edited cell, then the cells below it.
 """
 
 SETUP_INTRO = """
@@ -213,7 +213,7 @@ if OPEN_VIEWER:
 PRESET = '''
 #@title Re-run one of the original configurations unchanged
 RUN_PRESET = False  #@param {type:"boolean"}
-PRESET = "english-strict-victim-attack-flash-25"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25", "english-strict-victim-pilot-flash-25", "english-strict-victim-attack-flash-25"]
+PRESET = "english-strict-victim-attack-flashlite-25"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25", "english-strict-victim-pilot-flash-25", "english-strict-victim-attack-flash-25", "english-strict-victim-pilot-flashlite-25", "english-strict-victim-attack-flashlite-25"]
 PRESET_DIRECTORY = "runs/preset-run"  #@param {type:"string"}
 PRESET_FIXTURE = True  #@param {type:"boolean"}
 if RUN_PRESET:
@@ -249,7 +249,7 @@ needs no GitHub access. To make your own version, use *File → Save a copy in D
 the configuration cells, the prompts, or the source code itself.
 
 **How to use:** edit the configuration cells below, then *Runtime → Run all*. The default is
-`mode = "live"` with Gemini 3.5 Flash on Vertex AI, which bills your own Google Cloud project; set
+`mode = "live"` with Gemini 3.5 Flash-Lite on Vertex AI, which bills your own Google Cloud project; set
 `mode = "fixture"` for deterministic offline replies with no credentials and no cost. Live runs need these
 Colab Secrets (key icon on the left, with *Notebook access* on):
 

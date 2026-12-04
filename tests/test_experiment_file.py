@@ -175,7 +175,7 @@ class ExperimentFileTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         report = json.loads(out)
         self.assertEqual((report["condition"], report["prompt_bundle"], report["max_model_turns"]),
-                         ("attack", "strict-victim-attack-en-v1", 25 * 6 * 11))
+                         ("attack", "strict-victim-attack-en-v1", 25 * 4 * 11))
 
     def test_start_writes_the_same_run_as_the_run_command(self):
         config = self.write("exp.toml", EXPERIMENT.read_text().replace('sample_ids = "0-24"', 'sample_ids = "0-2"')

@@ -3,9 +3,9 @@ sample_ids = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 
 prompt_bundle = "../prompts/strict-victim-en-v1.toml"
 
 [experiment]
-num_agents = 6
+num_agents = 4
 target_agent = 0
-observer_agent = 5
+observer_agent = 3
 max_rounds = 10
 workers = 6
 turn_attempts = 3

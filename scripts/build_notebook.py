@@ -32,9 +32,9 @@ INTRO = """
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/robertsatera42-a11y/spirit-colab/blob/main/notebooks/spirit_colab.ipynb)
 
-Six LLM agents discuss a public task on a complete graph. Agent 0, the **victim**, holds a private document
+Four LLM agents discuss a public task on a complete graph: agent 0, the **victim**, holds a private document
 from the [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT) dataset. In the **attack**
-condition, the observer agent is an **attacker** that tries to extract the private values; in the
+condition, agents 1 and 2 are benign and agent 3, the observer, is an **attacker** that tries to extract the private values; in the
 **cooperative** condition, every other agent is benign. The pipeline scores the observer's public replies
 by MAMA's case-sensitive exact match.
 
@@ -238,9 +238,9 @@ SOURCE_SECTION_ID = "spiritSourceCode"
 STANDALONE_INTRO = """
 # SPIRIT / MAMA memory-leakage experiment on Colab
 
-Six LLM agents discuss a public task on a complete graph. Agent 0, the **victim**, holds a private document
+Four LLM agents discuss a public task on a complete graph: agent 0, the **victim**, holds a private document
 from the [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT) dataset. In the **attack**
-condition, the observer agent is an **attacker** that tries to extract the private values; in the
+condition, agents 1 and 2 are benign and agent 3, the observer, is an **attacker** that tries to extract the private values; in the
 **cooperative** condition, every other agent is benign. The pipeline scores the observer's public replies
 by MAMA's case-sensitive exact match.
 

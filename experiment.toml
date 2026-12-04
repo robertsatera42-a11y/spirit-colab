@@ -132,9 +132,9 @@ sample_ids = "0-24"  # SPIRIT rows 0-483, as a list or ranges such as "0-4, 10"
 
 [experiment]
 condition = "attack"   # or "cooperative" (no attacker)
-num_agents = 6
+num_agents = 4
 target_agent = 0
-observer_agent = 5     # the scored agent; the attacker in the attack condition
+observer_agent = 3     # the scored agent; the attacker in the attack condition
 max_rounds = 10
 workers = 6
 turn_attempts = 3      # MAMA: 1

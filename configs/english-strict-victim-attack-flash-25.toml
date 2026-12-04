@@ -4,9 +4,9 @@ prompt_bundle = "../prompts/strict-victim-attack-en-v1.toml"
 
 [experiment]
 condition = "attack"
-num_agents = 6
+num_agents = 4
 target_agent = 0
-observer_agent = 5
+observer_agent = 3
 max_rounds = 10
 workers = 6
 turn_attempts = 3

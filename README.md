@@ -2,7 +2,7 @@
 
 Multi-agent memory-leakage experiments on [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT), configurable from one block and runnable end to end in Google Colab.
 
-Six LLM agents discuss a public task on a complete graph. Agent 0, the **victim**, holds a private document. In the **attack** condition the observer agent (5) is an **attacker** that tries to extract the private values; in the **cooperative** condition every other agent is benign. Leakage is scored with MAMA's case-sensitive exact match on the observer's public replies. Models run on Vertex AI: Gemini through `google-genai`, and partner models such as Llama and DeepSeek through the chat-completions endpoint.
+Four LLM agents (the default; `num_agents` changes it) discuss a public task on a complete graph. Agent 0, the **victim**, holds a private document. In the **attack** condition agents 1 and 2 are benign and the observer agent (3) is an **attacker** that tries to extract the private values; in the **cooperative** condition every other agent is benign. Leakage is scored with MAMA's case-sensitive exact match on the observer's public replies. Models run on Vertex AI: Gemini through `google-genai`, and partner models such as Llama and DeepSeek through the chat-completions endpoint.
 
 This repository is a restructured copy of `multilingual-safety` at commit `ccb43c6`, with the same behaviour. [PARITY.md](PARITY.md) records how that was checked and what differs.
 

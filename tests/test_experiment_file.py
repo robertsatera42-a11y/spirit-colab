@@ -78,14 +78,14 @@ class ExperimentFileTest(unittest.TestCase):
 
     def test_experiment_file_reproduces_the_latest_attack_configuration(self):
         new = load_inputs(EXPERIMENT, self.dataset)
-        old = load_inputs(CONFIGS / "english-mama-attack-flashlite-25.toml", self.dataset)
+        old = load_inputs(CONFIGS / "english-mama-attack-flash-25.toml", self.dataset)
         self.assertSameInputs(new, old)
         self.assertEqual(new.provenance["config_sha256"], hashlib.sha256(EXPERIMENT.read_bytes()).hexdigest())
 
     def test_condition_switch_reproduces_the_cooperative_configuration(self):
         config = self.experiment_copy('condition = "attack" ', 'condition = "cooperative" ')
         new = load_inputs(config, self.dataset)
-        old = load_inputs(CONFIGS / "english-mama-pilot-flashlite-25.toml", self.dataset)
+        old = load_inputs(CONFIGS / "english-mama-pilot-flash-25.toml", self.dataset)
         self.assertSameInputs(new, old)
         self.assertEqual(new.prompts.version, "mama-en-v3")
         self.assertFalse(new.prompts.has_attacker)
@@ -133,7 +133,7 @@ class ExperimentFileTest(unittest.TestCase):
             ("", ('language = "en"', 'language = "en"\nevaluator_system = "x"'), "Unknown field under \\[prompts\\]"),
             ("", ('style = "mama"', 'style = "mama"\nfile = "prompts/mama-en-v3.toml"'), "either \\[prompts\\] file"),
             ("", ('topology = "complete"', 'topology = "ring"'), "topology must be \"complete\""),
-            ("", ('mode = "fixture"', 'mode = "offline"'), "mode must be"),
+            ("", ('mode = "live"', 'mode = "offline"'), "mode must be"),
             ("", ('cooperative = "mama-en-v3", ', ""), "version table needs"),
             ("", ("max_rounds = 10", "max_rounds = 0"), "max_rounds must be"),
         )
@@ -179,7 +179,7 @@ class ExperimentFileTest(unittest.TestCase):
 
     def test_start_writes_the_same_run_as_the_run_command(self):
         config = self.write("exp.toml", EXPERIMENT.read_text().replace('sample_ids = "0-24"', 'sample_ids = "0-2"')
-                            .replace("runs/en-mama-attack-demo", "started").replace("max_rounds = 10", "max_rounds = 2"))
+                            .replace("runs/en-mama-attack-flash-25", "started").replace('mode = "live"', 'mode = "fixture"').replace("max_rounds = 10", "max_rounds = 2"))
         self.assertEqual(read_run_settings(config).directory, self.root / "started")
         code, _, err = self.invoke("start", "--config", config, "--dataset", self.dataset)
         self.assertEqual(code, 0, err)

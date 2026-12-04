@@ -23,7 +23,7 @@ This repository is a restructured copy of `multilingual-safety` at commit `ccb43
 2. Add a `GITHUB_TOKEN` Colab secret: a GitHub token with read-only access to this repository, which the setup cell uses to clone it. For a fork or copy elsewhere, change `REPO_URL` in the setup cell.
 3. Edit the configuration block in the first cell, then *Runtime → Run all*.
 
-The default is `mode = "fixture"`: deterministic offline replies, so the whole pipeline runs with no credentials and no cost. For real model calls, set `mode = "live"` and add these Colab Secrets (key icon on the left, with *Notebook access* on):
+The default is `mode = "live"` with Gemini 3.5 Flash (`gemini-3.5-flash`) on Vertex AI, which bills your Google Cloud project. Set `mode = "fixture"` for deterministic offline replies with no credentials and no cost. Live runs need these Colab Secrets (key icon on the left, with *Notebook access* on):
 
 | Secret | Required | Value |
 | --- | --- | --- |

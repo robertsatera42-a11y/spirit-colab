@@ -82,7 +82,7 @@ def main() -> int:
     nbformat.validate(notebook)
     if args.config:
         config_cell = notebook.cells[2]
-        config_cell.source = "#@title ① Experiment configuration\nEXPERIMENT_TOML = r'''\n" + args.config.read_text() + "'''\n"
+        config_cell.source = "#@title Experiment configuration\nEXPERIMENT_TOML = r'''\n" + args.config.read_text() + "'''\n"
     if not standalone:
         set_line(cell_with(notebook, "REPO_DIR = "), r'^REPO_DIR = .*$', f'REPO_DIR = "{content / "spirit-colab"}"')
     export = cell_with(notebook, "SAVE_TO_DRIVE = ")

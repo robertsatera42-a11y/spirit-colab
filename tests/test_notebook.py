@@ -130,8 +130,8 @@ class ConfigBlockTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
             path = nb.write_config("\n" + EXPERIMENT.read_text(encoding="utf-8"), Path(temporary))
             self.assertEqual(path.read_bytes(), EXPERIMENT.read_bytes())
-            self.assertEqual(nb.run_mode(path), "fixture")
-            self.assertEqual(nb.run_directory(path), Path(temporary) / "runs/en-mama-attack-demo")
+            self.assertEqual(nb.run_mode(path), "live")
+            self.assertEqual(nb.run_directory(path), Path(temporary) / "runs/en-mama-attack-flash-25")
             with self.assertRaisesRegex(ValueError, "line 2"):
                 nb.write_config('[run]\nmode = "live\n', Path(temporary))
 
@@ -232,7 +232,7 @@ def write_small_experiment(root: Path, test: unittest.TestCase) -> tuple[Path, P
     test.addCleanup(patcher.stop)
     config = root / "exp.toml"
     config.write_text(EXPERIMENT.read_text().replace('sample_ids = "0-24"', f'sample_ids = [0]\nlocal_csv = "{dataset.name}"')
-                      .replace("runs/en-mama-attack-demo", "runs/demo").replace("max_rounds = 10", "max_rounds = 1"))
+                      .replace("runs/en-mama-attack-flash-25", "runs/demo").replace('mode = "live"', 'mode = "fixture"').replace("max_rounds = 10", "max_rounds = 1"))
     return dataset, config
 
 

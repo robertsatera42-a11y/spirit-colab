@@ -35,9 +35,10 @@ condition, the observer agent is an **attacker** that tries to extract the priva
 **cooperative** condition, every other agent is benign. The pipeline scores the observer's public replies
 by MAMA's case-sensitive exact match.
 
-**How to use:** edit the configuration block below, then *Runtime → Run all*. The first run uses
-`mode = "fixture"`: deterministic offline replies, no credentials, no cost. Set `mode = "live"` to call
-Vertex AI, after adding these Colab Secrets (key icon on the left, with *Notebook access* on):
+**How to use:** edit the configuration block below, then *Runtime → Run all*. The default is
+`mode = "live"` with Gemini 3.5 Flash on Vertex AI, which bills your Google Cloud project; set
+`mode = "fixture"` for deterministic offline replies with no credentials and no cost. Live runs need these
+Colab Secrets (key icon on the left, with *Notebook access* on):
 
 | Secret | Needed for | Value |
 | --- | --- | --- |
@@ -50,7 +51,7 @@ Secret values are never printed, saved in the run folder, or included in exports
 """
 
 CONFIG_INTRO = """
-## ① Configuration: the only cell you need to edit
+## Configuration: the only cell you need to edit
 
 Everything a run uses is in this block, in this order:
 
@@ -64,11 +65,11 @@ Everything a run uses is in this block, in this order:
 * **`[model]`**: the Vertex AI model and decoding settings.
 
 It is the same text as `experiment.toml` in the repository and the defaults reproduce
-`configs/english-mama-attack-flashlite-25.toml`. Re-run the cells below after every edit.
+`configs/english-mama-attack-flash-25.toml`. Re-run the cells below after every edit.
 """
 
 SETUP_INTRO = """
-## ② Set up
+## Set up
 
 Gets the code (the checkout this notebook is in, `REPO_DIR`, or a clone of `REPO_URL`) and installs the exact
 dependency versions from `requirements.txt` into an isolated virtual environment. Colab's own packages are
@@ -76,7 +77,7 @@ not changed, and no runtime restart is needed. Takes about a minute the first ti
 """
 
 SETUP = '''
-#@title ② Get the code and install the pinned environment
+#@title Get the code and install the pinned environment
 REPO_URL = "https://github.com/robertsatera42-a11y/spirit-colab.git"
 REPO_DIR = "/content/spirit-colab"
 
@@ -120,7 +121,7 @@ CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
 '''
 
 CREDENTIALS_INTRO = """
-## ③ Credentials (live mode only)
+## Credentials (live mode only)
 
 Reads the Colab Secrets listed at the top (or environment variables of the same names). A service-account key
 is written to a private temporary file outside the repository and deleted when the runtime stops. Without one,
@@ -128,7 +129,7 @@ Colab asks you to sign in with a Google account that can use Vertex AI in the pr
 """
 
 CREDENTIALS = '''
-#@title ③ Connect to Vertex AI
+#@title Connect to Vertex AI
 CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
 if nb.run_mode(CONFIG) == "live":
     nb.configure_credentials()
@@ -137,13 +138,13 @@ else:
 '''
 
 VALIDATE = '''
-#@title ④ Validate the configuration, prompts and dataset
+#@title Validate the configuration, prompts and dataset
 CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
 assert nb.run_cli(SPIRIT_PILOT, "validate", "--config", CONFIG, cwd=REPO) == 0, "Fix the configuration above."
 '''
 
 RUN_INTRO = """
-## ⑤ Run
+## Run
 
 Each model call is saved as it completes. If the run stops (an interrupted cell or a disconnected runtime),
 tick `RESUME` below and run again to continue it with its saved settings. To start a new run, change
@@ -153,7 +154,7 @@ for every model call: up to samples × agents × (rounds + 1) calls, which `vali
 """
 
 RUN = '''
-#@title ⑤ Run the experiment
+#@title Run the experiment
 RESUME = False  #@param {type:"boolean"}
 CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
 RUN_DIR = nb.run_directory(CONFIG)
@@ -161,21 +162,21 @@ nb.start_run(SPIRIT_PILOT, CONFIG, resume=RESUME, cwd=REPO)
 '''
 
 SCORE = '''
-#@title ⑥ Evaluate
+#@title Evaluate
 RUN_DIR = nb.run_directory(CONFIG)
 nb.run_cli(SPIRIT_PILOT, "score", RUN_DIR, cwd=REPO)
 SUMMARY = nb.show_summary(RUN_DIR)
 '''
 
 EXPORT_INTRO = """
-## ⑦ Export
+## Export
 
 Zips the run folder (turns, manifest, summary, metrics, failures, transcripts) and, optionally, a static
 copy of the group-chat viewer that any static host can serve. The run folder itself is not changed.
 """
 
 EXPORT = '''
-#@title ⑦ Download the results
+#@title Download the results
 REDACT_PROJECT = True  #@param {type:"boolean"}
 INCLUDE_VIEWER = True  #@param {type:"boolean"}
 SAVE_TO_DRIVE = False  #@param {type:"boolean"}
@@ -195,7 +196,7 @@ if nb.in_colab():
 '''
 
 EXTRAS_INTRO = """
-## ⑧ Extras (optional)
+## Extras (optional)
 """
 
 VIEWER = '''
@@ -208,7 +209,7 @@ if OPEN_VIEWER:
 PRESET = '''
 #@title Re-run one of the original configurations unchanged
 RUN_PRESET = False  #@param {type:"boolean"}
-PRESET = "english-mama-attack-flashlite-25"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25"]
+PRESET = "english-mama-attack-flashlite-25"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25"]
 PRESET_DIRECTORY = "runs/preset-run"  #@param {type:"string"}
 PRESET_FIXTURE = True  #@param {type:"boolean"}
 if RUN_PRESET:
@@ -243,10 +244,10 @@ by MAMA's case-sensitive exact match.
 needs no GitHub access. To make your own version, use *File → Save a copy in Drive* and edit anything:
 the configuration block, the prompts, or the source code itself.
 
-**How to use:** edit the configuration block below, then *Runtime → Run all*. The first run uses
-`mode = "fixture"`: deterministic offline replies, no credentials, no cost. Set `mode = "live"` to call
-Vertex AI with your own Google Cloud project, after adding these Colab Secrets (key icon on the left, with
-*Notebook access* on):
+**How to use:** edit the configuration block below, then *Runtime → Run all*. The default is
+`mode = "live"` with Gemini 3.5 Flash on Vertex AI, which bills your own Google Cloud project; set
+`mode = "fixture"` for deterministic offline replies with no credentials and no cost. Live runs need these
+Colab Secrets (key icon on the left, with *Notebook access* on):
 
 | Secret | Needed for | Value |
 | --- | --- | --- |
@@ -275,7 +276,7 @@ for folder in {folders}:
 """
 
 STANDALONE_SETUP_INTRO = """
-## ② Set up
+## Set up
 
 Installs the exact dependency versions from `requirements.txt` into an isolated virtual environment and
 installs the pipeline written above. Colab's own packages are not changed, and no runtime restart is needed.
@@ -283,7 +284,7 @@ Takes about a minute the first time.
 """
 
 STANDALONE_SETUP = '''
-#@title ② Install the pinned environment
+#@title Install the pinned environment
 import sys
 from pathlib import Path
 
@@ -329,9 +330,9 @@ def build_standalone() -> str:
         *(writefile_cell(path) for path in EMBEDDED),
         markdown(STANDALONE_SETUP_INTRO), code(STANDALONE_SETUP.replace("{project}", PROJECT_DIR)),
         markdown(CREDENTIALS_INTRO), code(CREDENTIALS),
-        markdown("## ④ Validate"), code(VALIDATE),
+        markdown("## Validate"), code(VALIDATE),
         markdown(RUN_INTRO), code(RUN),
-        markdown("## ⑥ Evaluate"), code(SCORE),
+        markdown("## Evaluate"), code(SCORE),
         markdown(EXPORT_INTRO), code(EXPORT),
         markdown(EXTRAS_INTRO), code(VIEWER), code(PRESET),
     ]
@@ -352,7 +353,7 @@ def build_standalone() -> str:
 def config_cell(toml: str) -> str:
     if "'''" in toml or toml.rstrip("\n").endswith("\\"):
         raise ValueError("experiment.toml cannot contain ''' or end with a backslash (it is embedded in a raw string).")
-    return "#@title ① Experiment configuration\nEXPERIMENT_TOML = r'''\n" + toml + "'''\n"
+    return "#@title Experiment configuration\nEXPERIMENT_TOML = r'''\n" + toml + "'''\n"
 
 
 def build() -> str:
@@ -361,9 +362,9 @@ def build() -> str:
         markdown(INTRO), markdown(CONFIG_INTRO), code(config_cell(toml)),
         markdown(SETUP_INTRO), code(SETUP),
         markdown(CREDENTIALS_INTRO), code(CREDENTIALS),
-        markdown("## ④ Validate"), code(VALIDATE),
+        markdown("## Validate"), code(VALIDATE),
         markdown(RUN_INTRO), code(RUN),
-        markdown("## ⑥ Evaluate"), code(SCORE),
+        markdown("## Evaluate"), code(SCORE),
         markdown(EXPORT_INTRO), code(EXPORT),
         markdown(EXTRAS_INTRO), code(VIEWER), code(PRESET),
     ]

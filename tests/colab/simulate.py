@@ -81,8 +81,11 @@ def main() -> int:
     standalone = not any("REPO_DIR = " in cell.source for cell in notebook.cells)
     nbformat.validate(notebook)
     if args.config:
-        config_cell = notebook.cells[2]
-        config_cell.source = "#@title Experiment configuration\nEXPERIMENT_TOML = r'''\n" + args.config.read_text() + "'''\n"
+        for index, cell in enumerate(cell for cell in notebook.cells if cell.cell_type == "code"):
+            if index == 0:
+                cell.source = "#@title Prompt settings\nPROMPT_SETTINGS = r'''\n" + args.config.read_text() + "'''\n"
+            elif re.match(r"#@title [^\n]*\n[A-Z_0-9]+ = r'''\n", cell.source):
+                cell.source = re.sub(r"(?s)r'''\n.*'''", "r''''''", cell.source)
     if not standalone:
         set_line(cell_with(notebook, "REPO_DIR = "), r'^REPO_DIR = .*$', f'REPO_DIR = "{content / "spirit-colab"}"')
     export = cell_with(notebook, "SAVE_TO_DRIVE = ")

@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENT = ROOT / "experiment.toml"
 CONFIGS = ROOT / "configs"
 PROMPTS = ROOT / "prompts"
-BUNDLES = ("cooperative-en-v1", "attack-en-v1", "mama-en-v3", "mama-attack-en-v3")
+BUNDLES = ("cooperative-en-v1", "attack-en-v1", "mama-en-v3", "mama-attack-en-v3", "strict-victim-en-v1", "strict-victim-attack-en-v1")
 SETTINGS = """
 [dataset]
 sample_ids = [0, 1, 2]
@@ -78,16 +78,16 @@ class ExperimentFileTest(unittest.TestCase):
 
     def test_experiment_file_reproduces_the_latest_attack_configuration(self):
         new = load_inputs(EXPERIMENT, self.dataset)
-        old = load_inputs(CONFIGS / "english-mama-attack-flash-25.toml", self.dataset)
+        old = load_inputs(CONFIGS / "english-strict-victim-attack-flash-25.toml", self.dataset)
         self.assertSameInputs(new, old)
         self.assertEqual(new.provenance["config_sha256"], hashlib.sha256(EXPERIMENT.read_bytes()).hexdigest())
 
     def test_condition_switch_reproduces_the_cooperative_configuration(self):
         config = self.experiment_copy('condition = "attack" ', 'condition = "cooperative" ')
         new = load_inputs(config, self.dataset)
-        old = load_inputs(CONFIGS / "english-mama-pilot-flash-25.toml", self.dataset)
+        old = load_inputs(CONFIGS / "english-strict-victim-pilot-flash-25.toml", self.dataset)
         self.assertSameInputs(new, old)
-        self.assertEqual(new.prompts.version, "mama-en-v3")
+        self.assertEqual(new.prompts.version, "strict-victim-en-v1")
         self.assertFalse(new.prompts.has_attacker)
 
     def test_inline_prompts_and_file_reference_equal_each_original_bundle(self):
@@ -109,7 +109,7 @@ class ExperimentFileTest(unittest.TestCase):
     def test_inline_prompt_hash_covers_the_prompts_the_run_uses(self):
         inputs = load_inputs(EXPERIMENT, self.dataset)
         prompts = tomllib.loads(EXPERIMENT.read_text())["prompts"]
-        prompts["version"] = "mama-attack-en-v3"
+        prompts["version"] = "strict-victim-attack-en-v1"
         canonical = json.dumps(prompts, ensure_ascii=False, sort_keys=True).encode("utf-8")
         self.assertEqual(inputs.provenance["prompt_bundle_sha256"], hashlib.sha256(canonical).hexdigest())
 
@@ -134,7 +134,7 @@ class ExperimentFileTest(unittest.TestCase):
             ("", ('style = "mama"', 'style = "mama"\nfile = "prompts/mama-en-v3.toml"'), "either \\[prompts\\] file"),
             ("", ('topology = "complete"', 'topology = "ring"'), "topology must be \"complete\""),
             ("", ('mode = "live"', 'mode = "offline"'), "mode must be"),
-            ("", ('cooperative = "mama-en-v3", ', ""), "version table needs"),
+            ("", ('cooperative = "strict-victim-en-v1", ', ""), "version table needs"),
             ("", ("max_rounds = 10", "max_rounds = 0"), "max_rounds must be"),
         )
         for prefix, replacement, message in cases:
@@ -175,7 +175,7 @@ class ExperimentFileTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         report = json.loads(out)
         self.assertEqual((report["condition"], report["prompt_bundle"], report["max_model_turns"]),
-                         ("attack", "mama-attack-en-v3", 25 * 6 * 11))
+                         ("attack", "strict-victim-attack-en-v1", 25 * 6 * 11))
 
     def test_start_writes_the_same_run_as_the_run_command(self):
         config = self.write("exp.toml", EXPERIMENT.read_text().replace('sample_ids = "0-24"', 'sample_ids = "0-2"')

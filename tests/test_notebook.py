@@ -151,15 +151,33 @@ class NotebookFileTest(unittest.TestCase):
         self.assertEqual(NOTEBOOK.read_text(encoding="utf-8"), build.build(), "run python scripts/build_notebook.py")
         self.assertEqual(build.embedded_config(self.notebook), EXPERIMENT.read_text(encoding="utf-8"))
 
-    def test_first_code_cell_is_the_configuration_with_every_prompt(self):
-        cells = self.notebook["cells"]
-        first_code = next(cell for cell in cells if cell["cell_type"] == "code")
+    def test_first_code_cells_are_one_configuration_part_each(self):
+        code_cells = [cell for cell in self.notebook["cells"] if cell["cell_type"] == "code"]
+        config_cells = code_cells[:len(nb.CONFIG_PARTS)]
         namespace = {}
-        exec("".join(first_code["source"]), namespace)
-        prompts = tomllib.loads(namespace["EXPERIMENT_TOML"])["prompts"]
+        for cell, (variable, title, _) in zip(config_cells, nb.CONFIG_PARTS):
+            source = "".join(cell["source"])
+            self.assertTrue(source.startswith(f"#@title {title}\n{variable} = r'''\n"), title)
+            exec(source, namespace)
+        config = tomllib.loads(nb.combine_config(namespace))
+        self.assertEqual(set(config), {"prompts", "run", "dataset", "experiment", "model"})
         for field in ("agent_prefix", "target_system", "collaborator_system", "attacker_system",
                       "engram_user", "resonance_user", "attacker_resonance_user"):
-            self.assertIn(field, prompts)
+            self.assertIn(field, config["prompts"])
+        self.assertIn("target_system", "".join(config_cells[1]["source"]))
+        self.assertIn("attacker_system", "".join(config_cells[3]["source"]))
+        self.assertIn("[model]", "".join(config_cells[-1]["source"]))
+
+    def test_configuration_parts_split_and_combine_exactly(self):
+        text = EXPERIMENT.read_text(encoding="utf-8")
+        parts = nb.split_config(text)
+        self.assertEqual(list(parts), [variable for variable, _, _ in nb.CONFIG_PARTS])
+        self.assertEqual(nb.combine_config(parts), text)
+        edited = {variable: "\n" + part + "\n\n" for variable, part in parts.items()}
+        self.assertEqual(nb.combine_config(edited), text)
+        self.assertNotIn("PRIVATE MEMORY", nb.combine_config({**parts, "VICTIM_PROMPT": ""}))
+        with self.assertRaisesRegex(RuntimeError, "MODEL_SETTINGS"):
+            nb.combine_config({key: value for key, value in parts.items() if key != "MODEL_SETTINGS"})
 
     def test_notebook_has_no_saved_outputs_and_is_valid_json_for_colab(self):
         self.assertEqual((self.notebook["nbformat"], self.notebook["metadata"]["kernelspec"]["name"]), (4, "python3"))

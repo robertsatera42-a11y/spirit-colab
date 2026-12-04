@@ -19,6 +19,20 @@ SECRET_NAMES = ("GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GCP_SERVICE_AC
 NOTEBOOK_CONFIG = "notebook-experiment.toml"
 REDACTED = "<redacted>"
 _REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)\s*(;[^\\]*)?")
+# (variable, cell title, first line of that part in experiment.toml), in file order.
+CONFIG_PARTS = (
+    ("PROMPT_SETTINGS", "Prompt settings", None),
+    ("VICTIM_PROMPT", "Victim system prompt", "# Victim (target_agent)"),
+    ("BENIGN_PROMPT", "Benign agent system prompt", "# Benign agents"),
+    ("ATTACKER_PROMPT", "Attacker system prompt", "# Attacker ("),
+    ("ROUND_0_PROMPT", "Round 0 prompt (every agent)", "# Round 0"),
+    ("LATER_ROUND_PROMPT", "Later-round prompt (victim and benign agents)", "# Rounds 1+, victim"),
+    ("ATTACKER_LATER_ROUND_PROMPT", "Later-round prompt (attacker)", "# Rounds 1+, attacker"),
+    ("RUN_SETTINGS", "Run", "[run]"),
+    ("DATASET_SETTINGS", "Dataset", "[dataset]"),
+    ("EXPERIMENT_SETTINGS", "Experiment", "[experiment]"),
+    ("MODEL_SETTINGS", "Model", "[model]"),
+)
 
 
 def in_colab() -> bool:
@@ -159,6 +173,33 @@ def setup_environment(repo: Path, venv: Path | None = None) -> Path:
     print(f"Ready: spirit-pilot {installed.get('spirit-pilot')} on Python {version} with google-genai "
           f"{installed.get('google-genai')}; every pinned package matches requirements.txt.")
     return _venv_bin(venv, "spirit-pilot")
+
+
+def split_config(text: str) -> dict[str, str]:
+    """Split experiment.toml into the parts the notebook shows as separate cells."""
+    lines = text.splitlines(keepends=True)
+    starts = []
+    for variable, _, marker in CONFIG_PARTS:
+        index = 0 if marker is None else next((i for i, line in enumerate(lines) if line.startswith(marker)), None)
+        if index is None or (starts and index <= starts[-1]):
+            raise ValueError(f"experiment.toml has no {marker!r} line after the previous part.")
+        starts.append(index)
+    parts = {
+        variable: "".join(lines[start:end]).strip("\n") + "\n"
+        for (variable, _, _), start, end in zip(CONFIG_PARTS, starts, [*starts[1:], len(lines)])
+    }
+    if combine_config(parts) != text:
+        raise ValueError("experiment.toml needs exactly one blank line before each part and one final newline.")
+    return parts
+
+
+def combine_config(namespace: dict) -> str:
+    """Join the configuration cells' parts back into one experiment file, in file order."""
+    missing = [variable for variable, _, _ in CONFIG_PARTS if variable not in namespace]
+    if missing:
+        raise RuntimeError(f"Run the configuration cells first; not defined yet: {', '.join(missing)}.")
+    parts = (namespace[variable].strip("\n") for variable, _, _ in CONFIG_PARTS)
+    return "\n\n".join(part for part in parts if part) + "\n"
 
 
 def write_config(text: str, repo: Path) -> Path:

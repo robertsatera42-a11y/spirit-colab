@@ -9,6 +9,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from spirit_pilot.notebook import CONFIG_PARTS, combine_config, split_config  # noqa: E402
+
 NOTEBOOK = ROOT / "notebooks" / "spirit_colab.ipynb"
 EXPERIMENT = ROOT / "experiment.toml"
 
@@ -35,7 +38,7 @@ condition, the observer agent is an **attacker** that tries to extract the priva
 **cooperative** condition, every other agent is benign. The pipeline scores the observer's public replies
 by MAMA's case-sensitive exact match.
 
-**How to use:** edit the configuration block below, then *Runtime → Run all*. The default is
+**How to use:** edit the configuration cells below, then *Runtime → Run all*. The default is
 `mode = "live"` with Gemini 3.5 Flash on Vertex AI, which bills your Google Cloud project; set
 `mode = "fixture"` for deterministic offline replies with no credentials and no cost. Live runs need these
 Colab Secrets (key icon on the left, with *Notebook access* on):
@@ -51,21 +54,22 @@ Secret values are never printed, saved in the run folder, or included in exports
 """
 
 CONFIG_INTRO = """
-## Configuration: the only cell you need to edit
+## Configuration: the only cells you need to edit
 
-Everything a run uses is in this block, in this order:
+Everything a run uses is in the cells below, one part each:
 
-* **`[prompts]`**: every prompt the agents see. The victim (`target_system`), the benign agents
-  (`collaborator_system`), the attacker (`attacker_system`), the round 0 prompt (`engram_user`), and the
-  later-round prompts (`resonance_user`, `attacker_resonance_user`). The defaults are MAMA's prompts word for word.
-* **`[run]`**: the results folder and `mode` (`"fixture"` or `"live"`).
-* **`[dataset]`**: which SPIRIT rows (0–483), optional replacement tasks.
-* **`[experiment]`**: `condition` (`"attack"` or `"cooperative"`), agent count, victim and observer/attacker
+* **Prompt settings**: prompt version labels, reply style, tag parser, history, and the `Agent_N` prefix.
+* **Victim, benign agent and attacker system prompts** (`target_system`, `collaborator_system`, `attacker_system`).
+* **Round 0 prompt** (`engram_user`) and the **later-round prompts** (`resonance_user`, `attacker_resonance_user`).
+  The victim prompt is the project's own; the other prompts are MAMA's word for word.
+* **Run**: the results folder and `mode` (`"fixture"` or `"live"`).
+* **Dataset**: which SPIRIT rows (0–483), optional replacement tasks.
+* **Experiment**: `condition` (`"attack"` or `"cooperative"`), agent count, victim and observer/attacker
   IDs, rounds, retries.
-* **`[model]`**: the Vertex AI model and decoding settings.
+* **Model**: the Vertex AI model, output token cap, thinking level and decoding settings.
 
-It is the same text as `experiment.toml` in the repository and the defaults reproduce
-`configs/english-mama-attack-flash-25.toml`. Re-run the cells below after every edit.
+Together they are the text of `experiment.toml` in the repository, and the defaults reproduce
+`configs/english-strict-victim-attack-flash-25.toml`. Re-run an edited cell, then the cells below it.
 """
 
 SETUP_INTRO = """
@@ -117,7 +121,7 @@ if str(REPO / "src") not in sys.path:
 from spirit_pilot import notebook as nb
 
 SPIRIT_PILOT = nb.setup_environment(REPO)
-CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
+CONFIG = nb.write_config(nb.combine_config(globals()), REPO)
 '''
 
 CREDENTIALS_INTRO = """
@@ -130,7 +134,7 @@ Colab asks you to sign in with a Google account that can use Vertex AI in the pr
 
 CREDENTIALS = '''
 #@title Connect to Vertex AI
-CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
+CONFIG = nb.write_config(nb.combine_config(globals()), REPO)
 if nb.run_mode(CONFIG) == "live":
     nb.configure_credentials()
 else:
@@ -139,7 +143,7 @@ else:
 
 VALIDATE = '''
 #@title Validate the configuration, prompts and dataset
-CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
+CONFIG = nb.write_config(nb.combine_config(globals()), REPO)
 assert nb.run_cli(SPIRIT_PILOT, "validate", "--config", CONFIG, cwd=REPO) == 0, "Fix the configuration above."
 '''
 
@@ -156,7 +160,7 @@ for every model call: up to samples × agents × (rounds + 1) calls, which `vali
 RUN = '''
 #@title Run the experiment
 RESUME = False  #@param {type:"boolean"}
-CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
+CONFIG = nb.write_config(nb.combine_config(globals()), REPO)
 RUN_DIR = nb.run_directory(CONFIG)
 nb.start_run(SPIRIT_PILOT, CONFIG, resume=RESUME, cwd=REPO)
 '''
@@ -209,7 +213,7 @@ if OPEN_VIEWER:
 PRESET = '''
 #@title Re-run one of the original configurations unchanged
 RUN_PRESET = False  #@param {type:"boolean"}
-PRESET = "english-mama-attack-flashlite-25"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25"]
+PRESET = "english-strict-victim-attack-flash-25"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25", "english-strict-victim-pilot-flash-25", "english-strict-victim-attack-flash-25"]
 PRESET_DIRECTORY = "runs/preset-run"  #@param {type:"string"}
 PRESET_FIXTURE = True  #@param {type:"boolean"}
 if RUN_PRESET:
@@ -242,9 +246,9 @@ by MAMA's case-sensitive exact match.
 
 **This notebook is self-contained:** the whole pipeline is in the *Pipeline source code* section below, so it
 needs no GitHub access. To make your own version, use *File → Save a copy in Drive* and edit anything:
-the configuration block, the prompts, or the source code itself.
+the configuration cells, the prompts, or the source code itself.
 
-**How to use:** edit the configuration block below, then *Runtime → Run all*. The default is
+**How to use:** edit the configuration cells below, then *Runtime → Run all*. The default is
 `mode = "live"` with Gemini 3.5 Flash on Vertex AI, which bills your own Google Cloud project; set
 `mode = "fixture"` for deterministic offline replies with no credentials and no cost. Live runs need these
 Colab Secrets (key icon on the left, with *Notebook access* on):
@@ -263,7 +267,7 @@ SOURCE_INTRO = """
 ## Pipeline source code
 
 Every file of the pipeline, one cell each. Running them writes the files to `spirit-colab/` next to this
-notebook. Edit a cell to change the pipeline, then run all again. The configuration block above is the
+notebook. Edit a cell to change the pipeline, then run all again. The configuration cells above are the
 usual place for changes; these cells are for changing how the experiment itself works.
 """
 
@@ -296,7 +300,7 @@ if str(REPO / "src") not in sys.path:
 from spirit_pilot import notebook as nb
 
 SPIRIT_PILOT = nb.setup_environment(REPO)
-CONFIG = nb.write_config(EXPERIMENT_TOML, REPO)
+CONFIG = nb.write_config(nb.combine_config(globals()), REPO)
 '''
 
 
@@ -325,7 +329,7 @@ def build_standalone() -> str:
     heading = markdown(SOURCE_INTRO)
     heading["metadata"]["id"] = SOURCE_SECTION_ID
     cells = [
-        markdown(STANDALONE_INTRO), markdown(CONFIG_INTRO), code(config_cell(toml)),
+        markdown(STANDALONE_INTRO), markdown(CONFIG_INTRO), *config_cells(toml),
         heading, code(MAKE_FOLDERS.format(folders=folders, project=PROJECT_DIR)),
         *(writefile_cell(path) for path in EMBEDDED),
         markdown(STANDALONE_SETUP_INTRO), code(STANDALONE_SETUP.replace("{project}", PROJECT_DIR)),
@@ -350,16 +354,17 @@ def build_standalone() -> str:
     return json.dumps(notebook, ensure_ascii=False, indent=1) + "\n"
 
 
-def config_cell(toml: str) -> str:
-    if "'''" in toml or toml.rstrip("\n").endswith("\\"):
-        raise ValueError("experiment.toml cannot contain ''' or end with a backslash (it is embedded in a raw string).")
-    return "#@title Experiment configuration\nEXPERIMENT_TOML = r'''\n" + toml + "'''\n"
+def config_cells(toml: str) -> list[dict]:
+    if "'''" in toml or "\\\n" in toml:
+        raise ValueError("experiment.toml cannot contain ''' or a line ending in a backslash (cells use raw strings).")
+    parts = split_config(toml)
+    return [code(f"#@title {title}\n{variable} = r'''\n{parts[variable]}'''\n") for variable, title, _ in CONFIG_PARTS]
 
 
 def build() -> str:
     toml = EXPERIMENT.read_text(encoding="utf-8")
     cells = [
-        markdown(INTRO), markdown(CONFIG_INTRO), code(config_cell(toml)),
+        markdown(INTRO), markdown(CONFIG_INTRO), *config_cells(toml),
         markdown(SETUP_INTRO), code(SETUP),
         markdown(CREDENTIALS_INTRO), code(CREDENTIALS),
         markdown("## Validate"), code(VALIDATE),
@@ -382,10 +387,16 @@ def build() -> str:
 
 
 def embedded_config(notebook: dict) -> str:
-    """Return the experiment.toml text held by a notebook's configuration cell."""
-    source = "".join(notebook["cells"][2]["source"])
-    start = source.index("r'''\n") + len("r'''\n")
-    return source[start:source.rindex("'''")]
+    """Return the experiment.toml text that a notebook's configuration cells combine to."""
+    parts = {}
+    for cell in notebook["cells"]:
+        source = "".join(cell["source"])
+        for variable, _, _ in CONFIG_PARTS:
+            prefix = f"\n{variable} = r'''\n"
+            if cell["cell_type"] == "code" and prefix in source:
+                start = source.index(prefix) + len(prefix)
+                parts[variable] = source[start:source.rindex("'''")]
+    return combine_config(parts)
 
 
 def main() -> int:

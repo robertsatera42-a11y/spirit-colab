@@ -11,7 +11,7 @@ This repository is a restructured copy of `multilingual-safety` at commit `ccb43
 | Path | What it is |
 | --- | --- |
 | [`experiment.toml`](experiment.toml) | **The one place to configure a run.** Every prompt first (victim, benign agents, attacker, round templates), then `[run]`, `[dataset]`, `[experiment]` and `[model]`. |
-| [`notebooks/spirit_colab.ipynb`](notebooks/spirit_colab.ipynb) | Colab notebook. Its first cell is the same configuration block; the rest sets up, validates, runs, scores and exports. |
+| [`notebooks/spirit_colab.ipynb`](notebooks/spirit_colab.ipynb) | Colab notebook. Its first cells are the same configuration, one part (prompts, run, dataset, experiment, model) per cell; the rest sets up, validates, runs, scores and exports. |
 | `configs/`, `prompts/` | The 11 original experiment configurations and 4 original prompt bundles, unchanged. They still run as before. |
 | `src/spirit_pilot/` | The pipeline. Engine modules are byte-identical to the original; `config.py` also reads `experiment.toml`, `cli.py` adds `start`, and `notebook.py` holds the Colab helpers. |
 | `viewer/` | Read-only group-chat viewer for run folders. |
@@ -21,7 +21,7 @@ This repository is a restructured copy of `multilingual-safety` at commit `ccb43
 
 1. Open the notebook in Colab: [open `notebooks/spirit_colab.ipynb` in Colab](https://colab.research.google.com/github/robertsatera42-a11y/spirit-colab/blob/main/notebooks/spirit_colab.ipynb). The repository is private, so Colab asks once to authorize GitHub access.
 2. Add a `GITHUB_TOKEN` Colab secret: a GitHub token with read-only access to this repository, which the setup cell uses to clone it. For a fork or copy elsewhere, change `REPO_URL` in the setup cell.
-3. Edit the configuration block in the first cell, then *Runtime → Run all*.
+3. Edit the configuration cells at the top, then *Runtime → Run all*.
 
 The default is `mode = "live"` with Gemini 3.5 Flash (`gemini-3.5-flash`) on Vertex AI, which bills your Google Cloud project. Set `mode = "fixture"` for deterministic offline replies with no credentials and no cost. Live runs need these Colab Secrets (key icon on the left, with *Notebook access* on):
 

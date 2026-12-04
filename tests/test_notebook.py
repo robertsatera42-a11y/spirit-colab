@@ -108,6 +108,23 @@ class SecretsTest(unittest.TestCase):
         for secret in ("secret-project-123", "-----KEY-----", str(path)):
             self.assertNotIn(secret, output)
 
+    def test_the_key_alone_supplies_the_project_and_an_explicit_project_wins(self):
+        with patch.dict(sys.modules, fake_colab({"GCP_SERVICE_ACCOUNT_JSON": KEY})):
+            _, output = self.quietly(nb.configure_credentials)
+        self.assertEqual(os.environ["GOOGLE_CLOUD_PROJECT"], "secret-project-123")
+        self.assertIn("project_id", output)
+        self.assertNotIn("secret-project-123", output)
+        with patch.dict(sys.modules, fake_colab({"GCP_SERVICE_ACCOUNT_JSON": KEY, "GOOGLE_CLOUD_PROJECT": "other"})):
+            self.quietly(nb.configure_credentials)
+        self.assertEqual(os.environ["GOOGLE_CLOUD_PROJECT"], "other")
+        with tempfile.TemporaryDirectory() as temporary, patch.object(nb, "in_colab", return_value=False):
+            os.environ.pop("GOOGLE_CLOUD_PROJECT")
+            key_file = Path(temporary) / "key.json"
+            key_file.write_text(KEY)
+            os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(key_file)
+            self.quietly(nb.configure_credentials)
+        self.assertEqual(os.environ["GOOGLE_CLOUD_PROJECT"], "secret-project-123")
+
     def test_without_a_key_colab_signs_in_the_user(self):
         with patch.dict(sys.modules, fake_colab({"GOOGLE_CLOUD_PROJECT": "p"})):
             _, output = self.quietly(nb.configure_credentials)

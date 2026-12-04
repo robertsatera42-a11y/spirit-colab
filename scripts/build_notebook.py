@@ -45,8 +45,8 @@ Colab Secrets (key icon on the left, with *Notebook access* on):
 
 | Secret | Needed for | Value |
 | --- | --- | --- |
-| `GOOGLE_CLOUD_PROJECT` | live runs | Google Cloud project ID with Vertex AI enabled |
-| `GCP_SERVICE_ACCOUNT_JSON` | optional | the whole service-account JSON key. Without it, Colab signs you in with your Google account |
+| `GCP_SERVICE_ACCOUNT_JSON` | live runs (recommended) | the whole service-account JSON key; its `project_id` is the project. Without it, Colab signs you in with your Google account |
+| `GOOGLE_CLOUD_PROJECT` | only without a key, or to override its project | Google Cloud project ID with Vertex AI enabled |
 | `GOOGLE_CLOUD_LOCATION` | optional | Vertex AI region, if `[model] location` is not set (default `global`) |
 | `GITHUB_TOKEN` | private repo only | a GitHub token with read access to this repository, used only to clone it |
 
@@ -255,8 +255,8 @@ Colab Secrets (key icon on the left, with *Notebook access* on):
 
 | Secret | Needed for | Value |
 | --- | --- | --- |
-| `GOOGLE_CLOUD_PROJECT` | live runs | Google Cloud project ID with Vertex AI enabled |
-| `GCP_SERVICE_ACCOUNT_JSON` | optional | the whole service-account JSON key. Without it, Colab signs you in with your Google account |
+| `GCP_SERVICE_ACCOUNT_JSON` | live runs (recommended) | the whole service-account JSON key; its `project_id` is the project. Without it, Colab signs you in with your Google account |
+| `GOOGLE_CLOUD_PROJECT` | only without a key, or to override its project | Google Cloud project ID with Vertex AI enabled |
 | `GOOGLE_CLOUD_LOCATION` | optional | Vertex AI region, if `[model] location` is not set (default `global`) |
 
 Secrets belong to whoever runs the notebook. Their values are never printed, saved in the run folder, or

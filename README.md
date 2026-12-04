@@ -27,8 +27,8 @@ The default is `mode = "live"` with Gemini 3.5 Flash (`gemini-3.5-flash`) on Ver
 
 | Secret | Required | Value |
 | --- | --- | --- |
-| `GOOGLE_CLOUD_PROJECT` | live runs | Google Cloud project with Vertex AI enabled |
-| `GCP_SERVICE_ACCOUNT_JSON` | no | Contents of a service-account JSON key. Without it, Colab signs you in with your Google account. |
+| `GCP_SERVICE_ACCOUNT_JSON` | live runs (recommended) | Contents of a service-account JSON key; its `project_id` is the project. Without it, Colab signs you in with your Google account. |
+| `GOOGLE_CLOUD_PROJECT` | only without a key, or to override its project | Google Cloud project with Vertex AI enabled |
 | `GOOGLE_CLOUD_LOCATION` | no | Vertex AI region when `[model] location` is not set (default `global`) |
 | `GITHUB_TOKEN` | private repo | Token used only for the clone; it is never written to disk |
 

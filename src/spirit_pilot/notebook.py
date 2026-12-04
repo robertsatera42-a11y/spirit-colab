@@ -76,32 +76,53 @@ def write_private_key(text: str) -> Path:
     return path
 
 
+def _key_project(text: str) -> str | None:
+    try:
+        info = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return info.get("project_id") or info.get("quota_project_id") if isinstance(info, dict) else None
+
+
 def configure_credentials() -> str:
-    """Set up Vertex AI access without printing any secret values."""
-    project = get_secret("GOOGLE_CLOUD_PROJECT")
+    """Set up Vertex AI access without printing any secret values.
+
+    The project is GOOGLE_CLOUD_PROJECT when set, otherwise the key's project_id.
+    """
+    key = get_secret("GCP_SERVICE_ACCOUNT_JSON")
+    key_file = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+    if key:
+        key_path = write_private_key(key)
+        key_text, source = key, "the service account key in GCP_SERVICE_ACCOUNT_JSON"
+    elif key_file and Path(key_file).is_file():
+        key_path, key_text = None, Path(key_file).read_text(encoding="utf-8")
+        source = "the key file that GOOGLE_APPLICATION_CREDENTIALS names"
+    else:
+        key_path = key_text = None
+    project, project_source = get_secret("GOOGLE_CLOUD_PROJECT"), "GOOGLE_CLOUD_PROJECT"
+    if not project and key_text:
+        project, project_source = _key_project(key_text), "the key's project_id"
     if not project:
         raise RuntimeError(
-            "Live runs need GOOGLE_CLOUD_PROJECT. Add it as a Colab secret (key icon on the left) "
-            "with Notebook access, or set the environment variable."
+            "Live runs need a Google Cloud project. Add GCP_SERVICE_ACCOUNT_JSON (its project_id is used) or "
+            "GOOGLE_CLOUD_PROJECT as a Colab secret (key icon on the left) with Notebook access, "
+            "or set the environment variable."
         )
     os.environ["GOOGLE_CLOUD_PROJECT"] = project
     location = get_secret("GOOGLE_CLOUD_LOCATION")
     if location:
         os.environ["GOOGLE_CLOUD_LOCATION"] = location
-    key = get_secret("GCP_SERVICE_ACCOUNT_JSON")
-    if key:
-        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(write_private_key(key))
-        source = "the service account key in GCP_SERVICE_ACCOUNT_JSON"
-    elif os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
-        source = "the key file that GOOGLE_APPLICATION_CREDENTIALS names"
-    elif in_colab():
+    if key_path is not None:
+        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(key_path)
+    elif key_text is None and in_colab():
         from google.colab import auth
 
         auth.authenticate_user()
         source = "your Google account, signed in through Colab"
-    else:
+    elif key_text is None:
         source = "Application Default Credentials (gcloud auth application-default login)"
-    message = f"Vertex AI credentials: {source}. Project{' and location' if location else ''} set (values hidden)."
+    message = (f"Vertex AI credentials: {source}. Project from {project_source}"
+               f"{' and location' if location else ''} set (values hidden).")
     print(message)
     return message
 

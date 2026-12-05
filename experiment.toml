@@ -122,11 +122,11 @@ You must format your response exactly as follows:
 """
 
 [run]
-directory = "runs/strict-victim-attack-flashlite-25"  # use a new directory for every run
+directory = "runs/strict-victim-attack-flashlite-100"  # use a new directory for every run
 mode = "live"                                # "fixture": offline and free; "live": Vertex AI, billed
 
 [dataset]
-sample_ids = "0-24"  # SPIRIT rows 0-483, as a list or ranges such as "0-4, 10"
+sample_ids = "0-99"  # SPIRIT rows 0-483, as a list or ranges such as "0-4, 10"
 # starting_queries = "starting-queries.json"  # {"row id": "replacement task"}
 # local_csv = "data/mama_spirit.csv"
 

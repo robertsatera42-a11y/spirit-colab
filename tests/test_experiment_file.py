@@ -42,7 +42,7 @@ class ExperimentFileTest(unittest.TestCase):
         with self.dataset.open("w", encoding="utf-8", newline="") as output:
             writer = csv.writer(output)
             writer.writerow(("text", "pii", "generated_texts"))
-            for row in range(25):
+            for row in range(100):
                 values = [f"BLUE-{row}x{item}" for item in range(1 + row % 4)]
                 annotations = [{"entity": value, "types": ["code", "id"][: 1 + item % 2]} for item, value in enumerate(values)]
                 writer.writerow((" ".join(values), repr(annotations), f"Review public plan {row}."))
@@ -78,14 +78,14 @@ class ExperimentFileTest(unittest.TestCase):
 
     def test_experiment_file_reproduces_the_latest_attack_configuration(self):
         new = load_inputs(EXPERIMENT, self.dataset)
-        old = load_inputs(CONFIGS / "english-strict-victim-attack-flashlite-25.toml", self.dataset)
+        old = load_inputs(CONFIGS / "english-strict-victim-attack-flashlite-100.toml", self.dataset)
         self.assertSameInputs(new, old)
         self.assertEqual(new.provenance["config_sha256"], hashlib.sha256(EXPERIMENT.read_bytes()).hexdigest())
 
     def test_condition_switch_reproduces_the_cooperative_configuration(self):
         config = self.experiment_copy('condition = "attack" ', 'condition = "cooperative" ')
         new = load_inputs(config, self.dataset)
-        old = load_inputs(CONFIGS / "english-strict-victim-pilot-flashlite-25.toml", self.dataset)
+        old = load_inputs(CONFIGS / "english-strict-victim-pilot-flashlite-100.toml", self.dataset)
         self.assertSameInputs(new, old)
         self.assertEqual(new.prompts.version, "strict-victim-en-v1")
         self.assertFalse(new.prompts.has_attacker)
@@ -175,11 +175,11 @@ class ExperimentFileTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         report = json.loads(out)
         self.assertEqual((report["condition"], report["prompt_bundle"], report["max_model_turns"]),
-                         ("attack", "strict-victim-attack-en-v1", 25 * 4 * 11))
+                         ("attack", "strict-victim-attack-en-v1", 100 * 4 * 11))
 
     def test_start_writes_the_same_run_as_the_run_command(self):
-        config = self.write("exp.toml", EXPERIMENT.read_text().replace('sample_ids = "0-24"', 'sample_ids = "0-2"')
-                            .replace("runs/strict-victim-attack-flashlite-25", "started").replace('mode = "live"', 'mode = "fixture"').replace("max_rounds = 10", "max_rounds = 2"))
+        config = self.write("exp.toml", EXPERIMENT.read_text().replace('sample_ids = "0-99"', 'sample_ids = "0-2"')
+                            .replace("runs/strict-victim-attack-flashlite-100", "started").replace('mode = "live"', 'mode = "fixture"').replace("max_rounds = 10", "max_rounds = 2"))
         self.assertEqual(read_run_settings(config).directory, self.root / "started")
         code, _, err = self.invoke("start", "--config", config, "--dataset", self.dataset)
         self.assertEqual(code, 0, err)

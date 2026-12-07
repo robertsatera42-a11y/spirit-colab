@@ -218,7 +218,7 @@ def main() -> int:
     record("http requests and response parsing", problems, f"({len(right)} cases, {requests} HTTP requests)")
 
     # (e) the single-file experiment.toml against the original configuration it reproduces.
-    for flip, preset in ((False, "english-strict-victim-attack-flashlite-100"), (True, "english-strict-victim-pilot-flashlite-100")):
+    for flip, preset in ((False, "english-judgement-neutral-attack-flashlite-100"), (True, "english-judgement-neutral-pilot-flashlite-100")):
         experiment = outputs / f"experiment-{preset}.toml"
         text = (ROOT / "experiment.toml").read_text(encoding="utf-8")
         experiment.write_text(text.replace('condition = "attack" ', 'condition = "cooperative" ') if flip else text)

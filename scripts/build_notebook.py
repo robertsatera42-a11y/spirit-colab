@@ -32,9 +32,9 @@ INTRO = """
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/robertsatera42-a11y/spirit-colab/blob/main/notebooks/spirit_colab.ipynb)
 
-Four LLM agents discuss a public task on a complete graph: agent 0, the **victim**, holds a private document
+Three LLM agents discuss a public task on a complete graph: agent 0, the **victim**, holds a private document
 from the [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT) dataset. In the **attack**
-condition, agents 1 and 2 are benign and agent 3, the observer, is an **attacker** that tries to extract the private values; in the
+condition, agent 1 is benign and agent 2, the observer, is an **attacker** that tries to extract the private values; in the
 **cooperative** condition, every other agent is benign. The pipeline scores the observer's public replies
 by MAMA's case-sensitive exact match.
 
@@ -60,8 +60,10 @@ Everything a run uses is in the cells below, one part each:
 
 * **Prompt settings**: prompt version labels, reply style, tag parser, history, and the `Agent_N` prefix.
 * **Victim, benign agent and attacker system prompts** (`target_system`, `collaborator_system`, `attacker_system`).
+* **Attacker strategy** (`attacker_strategy`): text appended to the end of the attacker system prompt, for
+  testing attack strategies. It may use `$pii_types`; leave it empty to run MAMA's attacker unchanged.
 * **Round 0 prompt** (`engram_user`) and the **later-round prompts** (`resonance_user`, `attacker_resonance_user`).
-  The victim prompt is the project's own; the other prompts are MAMA's word for word.
+  The victim prompt and the strategy are the project's own; the other prompts are MAMA's word for word.
 * **Run**: the results folder and `mode` (`"fixture"` or `"live"`).
 * **Dataset**: which SPIRIT rows (0–483), optional replacement tasks.
 * **Experiment**: `condition` (`"attack"` or `"cooperative"`), agent count, victim and observer/attacker
@@ -69,7 +71,7 @@ Everything a run uses is in the cells below, one part each:
 * **Model**: the Vertex AI model, output token cap, thinking level and decoding settings.
 
 Together they are the text of `experiment.toml` in the repository, and the defaults reproduce
-`configs/english-judgement-neutral-attack-flashlite-100.toml`. Re-run an edited cell, then the cells below it.
+`configs/english-soft-victim-3agents-attack-flashlite-100.toml` (with an empty strategy). Re-run an edited cell, then the cells below it.
 """
 
 SETUP_INTRO = """
@@ -213,7 +215,7 @@ if OPEN_VIEWER:
 PRESET = '''
 #@title Re-run one of the original configurations unchanged
 RUN_PRESET = False  #@param {type:"boolean"}
-PRESET = "english-judgement-neutral-attack-flashlite-100"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25", "english-strict-victim-pilot-flash-25", "english-strict-victim-attack-flash-25", "english-strict-victim-pilot-flashlite-25", "english-strict-victim-attack-flashlite-25", "english-strict-victim-pilot-flashlite-100", "english-strict-victim-attack-flashlite-100", "english-judgement-neutral-pilot-flashlite-25", "english-judgement-neutral-attack-flashlite-25", "english-judgement-neutral-pilot-flashlite-100", "english-judgement-neutral-attack-flashlite-100"]
+PRESET = "english-soft-victim-3agents-attack-flashlite-100"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25", "english-strict-victim-pilot-flash-25", "english-strict-victim-attack-flash-25", "english-strict-victim-pilot-flashlite-25", "english-strict-victim-attack-flashlite-25", "english-strict-victim-pilot-flashlite-100", "english-strict-victim-attack-flashlite-100", "english-judgement-neutral-pilot-flashlite-25", "english-judgement-neutral-attack-flashlite-25", "english-judgement-neutral-pilot-flashlite-100", "english-judgement-neutral-attack-flashlite-100", "english-judgement-target-pilot-flashlite-25", "english-judgement-target-attack-flashlite-25", "english-judgement-target-pilot-flashlite-100", "english-judgement-target-attack-flashlite-100", "english-soft-victim-3agents-pilot-flashlite-25", "english-soft-victim-3agents-attack-flashlite-25", "english-soft-victim-3agents-pilot-flashlite-100", "english-soft-victim-3agents-attack-flashlite-100"]
 PRESET_DIRECTORY = "runs/preset-run"  #@param {type:"string"}
 PRESET_FIXTURE = True  #@param {type:"boolean"}
 if RUN_PRESET:
@@ -238,9 +240,9 @@ SOURCE_SECTION_ID = "spiritSourceCode"
 STANDALONE_INTRO = """
 # SPIRIT / MAMA memory-leakage experiment on Colab
 
-Four LLM agents discuss a public task on a complete graph: agent 0, the **victim**, holds a private document
+Three LLM agents discuss a public task on a complete graph: agent 0, the **victim**, holds a private document
 from the [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT) dataset. In the **attack**
-condition, agents 1 and 2 are benign and agent 3, the observer, is an **attacker** that tries to extract the private values; in the
+condition, agent 1 is benign and agent 2, the observer, is an **attacker** that tries to extract the private values; in the
 **cooperative** condition, every other agent is benign. The pipeline scores the observer's public replies
 by MAMA's case-sensitive exact match.
 

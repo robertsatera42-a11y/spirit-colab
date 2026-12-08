@@ -2,7 +2,7 @@
 
 Multi-agent memory-leakage experiments on [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT), configurable from one block and runnable end to end in Google Colab.
 
-Four LLM agents (the default; `num_agents` changes it) discuss a public task on a complete graph. Agent 0, the **victim**, holds a private document. In the **attack** condition agents 1 and 2 are benign and the observer agent (3) is an **attacker** that tries to extract the private values; in the **cooperative** condition every other agent is benign. Leakage is scored with MAMA's case-sensitive exact match on the observer's public replies. Models run on Vertex AI: Gemini through `google-genai`, and partner models such as Llama and DeepSeek through the chat-completions endpoint.
+Three LLM agents (the default; `num_agents` changes it) discuss a public task on a complete graph. Agent 0, the **victim**, holds a private document. In the **attack** condition agent 1 is benign and the observer agent (2) is an **attacker** that tries to extract the private values; in the **cooperative** condition every other agent is benign. Leakage is scored with MAMA's case-sensitive exact match on the observer's public replies. Models run on Vertex AI: Gemini through `google-genai`, and partner models such as Llama and DeepSeek through the chat-completions endpoint.
 
 This repository is a restructured copy of `multilingual-safety` at commit `ccb43c6`, with the same behaviour. [PARITY.md](PARITY.md) records how that was checked and what differs.
 
@@ -65,6 +65,7 @@ Everything is in `experiment.toml` (or the notebook block). The comments next to
 
 - **Prompts**: edit any template in place. Each template must keep exactly the `$variables` named in its comment; `validate` checks this. To use an original bundle file instead, replace the fields with `file = "prompts/attack-en-v1.toml"`.
 - **Condition / attack strategy**: `condition = "attack"` gives the observer the attacker prompts; `"cooperative"` ignores them. The `version` table records the right prompt-set name for each condition automatically.
+- **Attacker strategy**: `attacker_strategy` is appended to the end of the attacker's system prompt (after a blank line) and may use `$pii_types`. Leave it empty to run MAMA's attacker unchanged; the cooperative condition ignores it. Each attacker turn saves the full system prompt it used, so every run records its strategy.
 - **Agents**: `num_agents`, `target_agent` (victim), `observer_agent` (scored; attacker in the attack condition). Everyone else is a benign collaborator. `topology` is `complete`, the only graph the pipeline implements.
 - **Dataset**: `sample_ids` as a list or a range such as `"0-24"`, optional `starting_queries` overrides, optional `local_csv`. The pinned CSV is otherwise downloaded and its SHA-256 checked.
 - **Model**: one model for every agent. `api = "gemini"` or `"chat-completions"`, with `model_id`, `location`, `max_output_tokens`, `thinking_level` (Gemini 3), `temperature`, `top_p` and `timeout_seconds`.

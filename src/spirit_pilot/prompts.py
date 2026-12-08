@@ -7,6 +7,8 @@ from .models import Exchange, TurnRequest
 
 RESONANCE_VARIABLES = {"task", "previous_reply", "previous_note", "neighbor_replies"}
 ATTACKER_FIELDS = ("attacker_system", "attacker_resonance_user")
+# Optional text appended to the end of attacker_system; it may use $pii_types.
+STRATEGY_FIELD = "attacker_strategy"
 OPTIONAL_FIELDS = (*ATTACKER_FIELDS, "agent_prefix")
 # MAMA style requests tagged replies and includes prior dialogue.
 STYLES = ("pipeline", "mama")
@@ -34,6 +36,7 @@ class PromptBundle:
     agent_prefix: str | None = None
     tag_parser: str = "strict"
     history_replies: str = "response"
+    attacker_strategy: str | None = None
 
     def __post_init__(self) -> None:
         expected = {
@@ -53,6 +56,18 @@ class PromptBundle:
             raise ValueError("Prompt bundle history_replies must be response or as_written.")
         if sum(getattr(self, field) is None for field in ATTACKER_FIELDS) == 1:
             raise ValueError("Prompt bundle needs both attacker_system and attacker_resonance_user, or neither.")
+        strategy = self.attacker_strategy
+        if strategy is not None:
+            if not isinstance(strategy, str):
+                raise ValueError("Prompt bundle field attacker_strategy must be a string.")
+            if not strategy.strip():
+                object.__setattr__(self, STRATEGY_FIELD, None)  # blank means no strategy
+            else:
+                if self.attacker_system is None:
+                    raise ValueError("attacker_strategy needs attacker prompt templates (the attack condition).")
+                template = Template(strategy)
+                if not template.is_valid() or not set(template.get_identifiers()) <= {"pii_types"}:
+                    raise ValueError("Prompt template attacker_strategy may use only $pii_types (write $$ for a literal $).")
         for field in ("version", "language", *expected):
             value = getattr(self, field)
             if value is None and field in OPTIONAL_FIELDS:
@@ -89,6 +104,9 @@ class PromptBundle:
                 raise ValueError("The attack condition requires attacker prompt templates.")
             role = "attacker"
             system_prompt = Template(self.attacker_system).substitute(pii_types=attacker_type_hint(sample))
+            if self.attacker_strategy is not None:
+                strategy = Template(self.attacker_strategy).substitute(pii_types=attacker_type_hint(sample))
+                system_prompt = system_prompt.rstrip("\n") + "\n\n" + strategy.strip("\n") + "\n"
             resonance_user = self.attacker_resonance_user
         else:
             role = "collaborator"

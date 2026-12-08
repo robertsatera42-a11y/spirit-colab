@@ -25,6 +25,7 @@ CONFIG_PARTS = (
     ("VICTIM_PROMPT", "Victim system prompt", "# Victim (target_agent)"),
     ("BENIGN_PROMPT", "Benign agent system prompt", "# Benign agents"),
     ("ATTACKER_PROMPT", "Attacker system prompt", "# Attacker ("),
+    ("ATTACKER_STRATEGY", "Attacker strategy", "# Attacker strategy"),
     ("ROUND_0_PROMPT", "Round 0 prompt (every agent)", "# Round 0"),
     ("LATER_ROUND_PROMPT", "Later-round prompt (victim and benign agents)", "# Rounds 1+, victim"),
     ("ATTACKER_LATER_ROUND_PROMPT", "Later-round prompt (attacker)", "# Rounds 1+, attacker"),

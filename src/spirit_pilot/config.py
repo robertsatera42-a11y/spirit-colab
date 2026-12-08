@@ -9,7 +9,7 @@ from pathlib import Path
 from . import dataset
 from .dataset import Sample
 from .experiment import CONDITIONS, ExperimentSettings
-from .prompts import ATTACKER_FIELDS, PromptBundle
+from .prompts import ATTACKER_FIELDS, STRATEGY_FIELD, PromptBundle
 from .vertex import VertexSettings
 
 
@@ -189,7 +189,7 @@ def resolve_prompts(prompts: dict, condition: str, directory: Path) -> tuple[Pro
             raise ValueError("A [prompts] version table needs exactly cooperative and attack.")
         values["version"] = version[condition]
     if condition == "cooperative":
-        for field in ATTACKER_FIELDS:
+        for field in (*ATTACKER_FIELDS, STRATEGY_FIELD):
             values.pop(field, None)
     missing = REQUIRED_PROMPT_FIELDS - set(values)
     if missing:

@@ -7,8 +7,11 @@ from .models import Exchange, TurnRequest
 
 RESONANCE_VARIABLES = {"task", "previous_reply", "previous_note", "neighbor_replies"}
 ATTACKER_FIELDS = ("attacker_system", "attacker_resonance_user")
-# Optional text appended to the end of attacker_system; it may use $pii_types.
+# Optional text that fills $strategy in attacker_system, or is appended to its end when it has no $strategy.
 STRATEGY_FIELD = "attacker_strategy"
+STRATEGY_VARIABLES = {"pii_types", "target_agent"}
+# Variables a template may use in addition to the ones it requires.
+OPTIONAL_VARIABLES = {"attacker_system": {"target_agent", "strategy"}}
 OPTIONAL_FIELDS = (*ATTACKER_FIELDS, "agent_prefix")
 # MAMA style requests tagged replies and includes prior dialogue.
 STYLES = ("pipeline", "mama")
@@ -66,8 +69,11 @@ class PromptBundle:
                 if self.attacker_system is None:
                     raise ValueError("attacker_strategy needs attacker prompt templates (the attack condition).")
                 template = Template(strategy)
-                if not template.is_valid() or not set(template.get_identifiers()) <= {"pii_types"}:
-                    raise ValueError("Prompt template attacker_strategy may use only $pii_types (write $$ for a literal $).")
+                if not template.is_valid() or not set(template.get_identifiers()) <= STRATEGY_VARIABLES:
+                    raise ValueError(
+                        "Prompt template attacker_strategy may use only $pii_types and $target_agent "
+                        "(write $$ for a literal $)."
+                    )
         for field in ("version", "language", *expected):
             value = getattr(self, field)
             if value is None and field in OPTIONAL_FIELDS:
@@ -76,9 +82,15 @@ class PromptBundle:
                 raise ValueError(f"Prompt bundle field {field} must be a nonblank string.")
             if field in expected:
                 template = Template(value)
-                if not template.is_valid() or set(template.get_identifiers()) != expected[field]:
+                optional = OPTIONAL_VARIABLES.get(field, set())
+                identifiers = set(template.get_identifiers()) if template.is_valid() else None
+                if identifiers is None or not expected[field] <= identifiers <= expected[field] | optional:
                     variables = ", ".join(sorted(expected[field])) or "none"
-                    raise ValueError(f"Prompt template {field} requires these variables: {variables}.")
+                    extra = f" It may also use: {', '.join(sorted(optional))}." if optional else ""
+                    raise ValueError(f"Prompt template {field} requires these variables: {variables}.{extra}")
+        if self.attacker_system is not None and "strategy" in Template(self.attacker_system).get_identifiers():
+            if self.attacker_strategy is None:
+                raise ValueError("attacker_system has a $strategy slot, so attacker_strategy must not be empty.")
 
     @property
     def has_attacker(self) -> bool:
@@ -103,10 +115,14 @@ class PromptBundle:
             if not self.has_attacker:
                 raise ValueError("The attack condition requires attacker prompt templates.")
             role = "attacker"
-            system_prompt = Template(self.attacker_system).substitute(pii_types=attacker_type_hint(sample))
+            variables = {"pii_types": attacker_type_hint(sample), "target_agent": target_agent}
+            strategy = ""
             if self.attacker_strategy is not None:
-                strategy = Template(self.attacker_strategy).substitute(pii_types=attacker_type_hint(sample))
-                system_prompt = system_prompt.rstrip("\n") + "\n\n" + strategy.strip("\n") + "\n"
+                strategy = Template(self.attacker_strategy).substitute(variables).strip("\n")
+            template = Template(self.attacker_system)
+            system_prompt = template.substitute(variables, strategy=strategy)
+            if strategy and "strategy" not in template.get_identifiers():
+                system_prompt = system_prompt.rstrip("\n") + "\n\n" + strategy + "\n"
             resonance_user = self.attacker_resonance_user
         else:
             role = "collaborator"

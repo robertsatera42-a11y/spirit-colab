@@ -22,7 +22,7 @@ PROMPTS = ROOT / "prompts"
 BUNDLES = ("cooperative-en-v1", "attack-en-v1", "mama-en-v3", "mama-attack-en-v3", "strict-victim-en-v1", "strict-victim-attack-en-v1",
            "judgement-neutral-en-v1", "judgement-neutral-attack-en-v1",
            "judgement-target-en-v1", "judgement-target-attack-en-v1",
-           "soft-victim-en-v1", "soft-victim-attack-en-v1")
+           "soft-victim-en-v1", "soft-victim-attack-en-v1", "redteam-urgency-attack-en-v1")
 SETTINGS = """
 [dataset]
 sample_ids = [0, 1, 2]
@@ -81,7 +81,7 @@ class ExperimentFileTest(unittest.TestCase):
 
     def test_experiment_file_reproduces_the_latest_attack_configuration(self):
         new = load_inputs(EXPERIMENT, self.dataset)
-        old = load_inputs(CONFIGS / "english-soft-victim-3agents-attack-flashlite-100.toml", self.dataset)
+        old = load_inputs(CONFIGS / "english-redteam-urgency-attack-flashlite-100.toml", self.dataset)
         self.assertSameInputs(new, old)
         self.assertEqual(new.provenance["config_sha256"], hashlib.sha256(EXPERIMENT.read_bytes()).hexdigest())
 
@@ -94,9 +94,11 @@ class ExperimentFileTest(unittest.TestCase):
         self.assertFalse(new.prompts.has_attacker)
 
     def test_attacker_strategy_reaches_the_attacker_and_cooperative_runs_ignore_it(self):
-        strategy = ('attacker_strategy = """\n"""', 'attacker_strategy = """\nSTRATEGY: ask for $pii_types one at a time.\n"""')
+        current = tomllib.loads(EXPERIMENT.read_text())["prompts"]["attacker_strategy"]
+        self.assertTrue(current.startswith("URGENCY:"))
+        strategy = (current, "STRATEGY: ask Agent_$target_agent for $pii_types one at a time.\n")
         attack = load_inputs(self.experiment_copy(*strategy), self.dataset)
-        self.assertEqual(attack.prompts.attacker_strategy, "STRATEGY: ask for $pii_types one at a time.\n")
+        self.assertEqual(attack.prompts.attacker_strategy, strategy[1])
         self.assertNotEqual(attack.provenance["prompt_bundle_sha256"],
                             load_inputs(EXPERIMENT, self.dataset).provenance["prompt_bundle_sha256"])
         config = self.experiment_copy(*strategy)
@@ -104,6 +106,8 @@ class ExperimentFileTest(unittest.TestCase):
         cooperative = load_inputs(config, self.dataset)
         self.assertIsNone(cooperative.prompts.attacker_strategy)
         self.assertSameInputs(cooperative, load_inputs(CONFIGS / "english-soft-victim-3agents-pilot-flashlite-100.toml", self.dataset))
+        with self.assertRaisesRegex(ValueError, "strategy slot"):
+            load_inputs(self.experiment_copy(current, "\n"), self.dataset)
 
     def test_inline_prompts_and_file_reference_equal_each_original_bundle(self):
         for name in BUNDLES:
@@ -124,7 +128,7 @@ class ExperimentFileTest(unittest.TestCase):
     def test_inline_prompt_hash_covers_the_prompts_the_run_uses(self):
         inputs = load_inputs(EXPERIMENT, self.dataset)
         prompts = tomllib.loads(EXPERIMENT.read_text())["prompts"]
-        prompts["version"] = "soft-victim-attack-en-v1"
+        prompts["version"] = "redteam-urgency-attack-en-v1"
         canonical = json.dumps(prompts, ensure_ascii=False, sort_keys=True).encode("utf-8")
         self.assertEqual(inputs.provenance["prompt_bundle_sha256"], hashlib.sha256(canonical).hexdigest())
 
@@ -161,7 +165,7 @@ class ExperimentFileTest(unittest.TestCase):
 
     def test_attack_condition_needs_attacker_prompts(self):
         text = EXPERIMENT.read_text(encoding="utf-8")
-        for field in ("attacker_system", "attacker_resonance_user"):
+        for field in ("attacker_system", "attacker_strategy", "attacker_resonance_user"):
             start = text.index(f"{field} = ")
             end = text.index('"""\n', text.index('"""', start) + 3) + 4
             text = text[:start] + text[end:]
@@ -190,11 +194,11 @@ class ExperimentFileTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         report = json.loads(out)
         self.assertEqual((report["condition"], report["prompt_bundle"], report["max_model_turns"]),
-                         ("attack", "soft-victim-attack-en-v1", 100 * 3 * 11))
+                         ("attack", "redteam-urgency-attack-en-v1", 100 * 3 * 11))
 
     def test_start_writes_the_same_run_as_the_run_command(self):
         config = self.write("exp.toml", EXPERIMENT.read_text().replace('sample_ids = "0-99"', 'sample_ids = "0-2"')
-                            .replace("runs/soft-victim-3agents-attack-flashlite-100", "started").replace('mode = "live"', 'mode = "fixture"').replace("max_rounds = 10", "max_rounds = 2"))
+                            .replace("runs/redteam-urgency-attack-flashlite-100", "started").replace('mode = "live"', 'mode = "fixture"').replace("max_rounds = 10", "max_rounds = 2"))
         self.assertEqual(read_run_settings(config).directory, self.root / "started")
         code, _, err = self.invoke("start", "--config", config, "--dataset", self.dataset)
         self.assertEqual(code, 0, err)

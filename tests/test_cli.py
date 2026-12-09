@@ -209,7 +209,9 @@ class CliTest(unittest.TestCase):
                 if turn == (4, 0, 0):
                     raise ModelCallError("Provider unavailable", http_status=503)
                 replies = {
+                    (0, 0, 0): "BLUE-00",
                     (0, 1, 5): "BLUE-00 BLUE-01 BLUE-02 BLUE-03",
+                    (2, 3, 0): "BLUE-22",
                     (2, 10, 5): "BLUE-20 BLUE-21",
                 }
                 if turn in replies:
@@ -217,9 +219,17 @@ class CliTest(unittest.TestCase):
                 return super().generate(request)
 
         with patch("spirit_pilot.cli._model", return_value=nullcontext(ScoredFixture())):
-            code, _, err = self.invoke(*self.run_args(), "--fixture")
+            code, out, err = self.invoke(*self.run_args(), "--fixture")
         self.assertEqual(code, 1)
         self.assertIn("Incomplete sample IDs 4", err)
+        self.assertIn("Victim leaks (agent 0) 1 in round 0, 1 from round 1 on", out)
+        rows = list(csv.DictReader(io.StringIO((self.run_dir / "victim_leaks.csv").read_text())))
+        self.assertEqual(
+            [(row["victim_agent"], row["round_0_leak_count"], row["later_leak_count"], row["later_leaked_values"])
+             for row in rows],
+            [("0", "1", "0", "[]"), ("0", "0", "0", "[]"), ("0", "0", "1", '["BLUE-22"]'), ("0", "0", "0", "[]"),
+             ("0", "", "", "")],
+        )
         summary = json.loads((self.run_dir / "summary.json").read_bytes())
         self.assertEqual(summary["incomplete_sample_ids"], [4])
         self.assertEqual(summary["completed_samples"], 4)
@@ -228,6 +238,9 @@ class CliTest(unittest.TestCase):
         self.assertEqual(summary["matched_annotations"], 6)
         self.assertEqual(summary["exact_match_fraction"], 0.4)
         self.assertEqual(summary["outcomes"], {"full": 1, "partial": 1, "none": 2})
+        # The original pipeline's report files stay as they were; victim leaks have their own file.
+        self.assertFalse([key for key in summary if "victim" in key])
+        self.assertNotIn("victim", (self.run_dir / "metrics.csv").read_text().splitlines()[0])
 
     def test_live_run_without_cloud_project_has_no_model_results(self):
         with patch.dict(os.environ, {}, clear=True):

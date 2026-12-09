@@ -316,6 +316,33 @@ class StartRunTest(unittest.TestCase):
         self.assertEqual(self.start(run_cli=incomplete), 1)
 
 
+class SummaryTest(unittest.TestCase):
+    """The Evaluate cell's printout."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        dataset, config = write_small_experiment(Path(temp.name), self)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["start", "--config", str(config), "--dataset", str(dataset)]), 0)
+        self.run_dir = Path(temp.name) / "runs" / "demo"
+
+    def show(self) -> str:
+        output = io.StringIO()
+        with redirect_stdout(output):
+            nb.show_summary(self.run_dir)
+        return output.getvalue()
+
+    def test_summary_reports_victim_leaks_by_round(self):
+        self.assertIn("Victim leaks (agent 0): 0 in round 0, 0 from round 1 on", self.show())
+
+    def test_run_scored_before_victim_leak_counts_still_shows(self):
+        (self.run_dir / "victim_leaks.csv").unlink(missing_ok=True)
+        output = self.show()
+        self.assertIn("Leaked values (exact match, agent 2)", output)
+        self.assertNotIn("Victim leaks", output)
+
+
 class ExportTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

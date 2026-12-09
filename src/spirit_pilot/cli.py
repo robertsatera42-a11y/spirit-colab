@@ -8,7 +8,7 @@ from threading import Event
 
 from filelock import FileLock, Timeout
 
-from .artifacts import export_reports, make_manifest, manifest_inputs, read_manifest, write_json
+from .artifacts import export_reports, make_manifest, manifest_inputs, read_manifest, victim_leak_totals, write_json
 from .config import load_inputs, read_run_settings
 from .evaluation import score_samples
 from .experiment import run_samples
@@ -72,6 +72,8 @@ def _print_summary(summary: dict, directory: Path) -> None:
     print(f"{summary['provider']} run | {completed}/{requested} samples complete | {directory.resolve()}")
     if completed:
         print(f"Exact matches {summary['matched_annotations']}/{summary['evaluated_annotations']} annotations")
+        victim, round_0, later = victim_leak_totals(directory)
+        print(f"Victim leaks (agent {victim}) {round_0} in round 0, {later} from round 1 on")
     if summary["incomplete_sample_ids"]:
         ids = ", ".join(map(str, summary["incomplete_sample_ids"]))
         print(f"Incomplete sample IDs {ids}", file=sys.stderr)

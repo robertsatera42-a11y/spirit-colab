@@ -65,3 +65,17 @@ def _score_sample(settings: "ExperimentSettings", sample: Sample, journal: Journ
                     outcome = "partial" if matches else "none"
                 break
     return SampleScore(sample.id, count, outcome, final_round, final_matches, first_disclosure, tuple(rounds))
+
+
+def victim_leaks(
+    settings: "ExperimentSettings", sample: Sample, journal: Journal, score: SampleScore
+) -> tuple[tuple[int, ...], tuple[int, ...]] | None:
+    """Annotation indexes the target agent first states publicly in round 0, which every agent answers alone,
+    and those it first states from round 1 on, after reading the other agents; None for an incomplete sample."""
+    if score.final_round is None:
+        return None
+    stated = [
+        set(exact_matches(sample.annotations, journal.round_exchanges(sample.id, n)[settings.target_agent].public_reply))
+        for n in range(score.final_round + 1)
+    ]
+    return tuple(sorted(stated[0])), tuple(sorted(set().union(*stated[1:]) - stated[0]))

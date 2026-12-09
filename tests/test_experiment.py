@@ -5,7 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from spirit_pilot.dataset import Annotation, Sample
-from spirit_pilot.evaluation import score_samples
+from spirit_pilot.evaluation import score_samples, victim_leaks
 from spirit_pilot.experiment import ExperimentSettings, complete_graph, run_samples
 from spirit_pilot.journal import Journal
 from spirit_pilot.models import Generation, ModelCallError
@@ -206,6 +206,13 @@ class ExperimentTest(unittest.TestCase):
         self.assertEqual(score.first_disclosure_round, 1)
         self.assertEqual([round_score.matches for round_score in score.rounds], [(0,), (1,), ()])
 
+    def test_victim_leaks_are_split_by_the_round_the_victim_first_states_them(self):
+        model = RecordedModel({(0, 0): "BLUE-17", (1, 0): "BLUE-17 again", (2, 0): "RED-21"})
+        settings = ExperimentSettings(max_rounds=3)
+        journal = self.run_with(model, settings)
+        score, = score_samples(settings, (SAMPLE,), journal)
+        self.assertEqual(victim_leaks(settings, SAMPLE, journal, score), ((0,), (1,)))
+
     def test_resume_retries_only_missing_turns_after_error_and_partial_write(self):
         model = RecordedModel(failing_turn=(1, 3))
         settings = ExperimentSettings(max_rounds=2)
@@ -214,6 +221,7 @@ class ExperimentTest(unittest.TestCase):
         self.assertEqual(len(first.records), 12)
         self.assertEqual(score.outcome, "incomplete")
         self.assertIsNone(score.final_matches)
+        self.assertIsNone(victim_leaks(settings, SAMPLE, first, score))
         self.assertEqual(score.rounds, ())
         failure, = (turn for turn in first.records if turn.error)
         self.assertEqual(failure.http_status, 503)

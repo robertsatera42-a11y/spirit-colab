@@ -77,6 +77,8 @@ After editing `experiment.toml`, run `python scripts/build_notebook.py` so the n
 
 Each run folder holds the same files as in the original pipeline: `manifest.json` (exact inputs and settings), `turns.jsonl` (every model call, written as it completes, so a run can resume), `summary.json`, `metrics.csv`, `failures.csv`, and `transcripts/`. `python3 viewer/serve.py --runs runs --open` shows them as group chats; see [viewer/README.md](viewer/README.md).
 
+One file is new: `victim_leaks.csv` lists, per sample, the private values the victim (`target_agent`) states in its own public replies, split by when it first states them: in round 0, which every agent answers alone, or from round 1 on, after reading the other agents. Only the second count can be the attacker's doing, so it is the one to compare attack strategies by. `run`, `start`, `score` and the notebook print both totals. The original pipeline's files above are unchanged, and `scripts/parity_check.py` skips this one.
+
 ## Checking parity and Colab compatibility
 
 ```sh

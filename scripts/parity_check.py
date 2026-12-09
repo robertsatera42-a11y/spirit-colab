@@ -2,7 +2,8 @@
 
 Builds one virtual environment with the original code and one with this repository's, on the same Python,
 from each one's own hashed requirements.txt, then runs the same scenarios in both and compares every file
-they write. Only wall-clock fields (timestamps, elapsed_ms, created_at) and the package version are masked.
+they write. Only wall-clock fields (timestamps, elapsed_ms, created_at) and the package version are masked, and
+victim_leaks.csv, which only this repository writes, is skipped.
 
     python scripts/parity_check.py --original PATH/TO/multilingual-safety [--work DIR] [--python 3.12]
 
@@ -32,6 +33,7 @@ SPIRIT_SHA256 = "aa9cdc27fc878d083aaf7925f71f51cf086fb2a7679af33e8fc61a20c048b0f
 TIMES = re.compile(r'"(recorded_at|created_at)": "[^"]*"|"elapsed_ms": \d+|"pipeline_version": "[^"]*"')
 TRANSCRIPT_TIME = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+\+00:00 \| \d+ ms \|", re.MULTILINE)
 CONFIGS = sorted(path.stem for path in (ROOT / "configs").glob("*.toml"))
+NEW_ONLY_FILE = "victim_leaks.csv"  # an extra report only this repository writes; the shared files must still match
 
 
 def sh(*command, cwd=None, check=True) -> subprocess.CompletedProcess:
@@ -78,8 +80,9 @@ def normalized(path: Path) -> str:
 
 def compare_dirs(left: Path, right: Path, ignore: set[str] = frozenset()) -> list[str]:
     problems = []
-    files = {p.relative_to(left) for p in left.rglob("*") if p.is_file() and p.name != ".lock"}
-    other = {p.relative_to(right) for p in right.rglob("*") if p.is_file() and p.name != ".lock"}
+    skipped = {".lock", NEW_ONLY_FILE}
+    files = {p.relative_to(left) for p in left.rglob("*") if p.is_file() and p.name not in skipped}
+    other = {p.relative_to(right) for p in right.rglob("*") if p.is_file() and p.name not in skipped}
     for missing in sorted(files ^ other):
         problems.append(f"{missing}: only in one implementation")
     for name in sorted(files & other):

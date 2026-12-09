@@ -303,6 +303,13 @@ def show_summary(directory: Path) -> dict:
         f"Outcomes: {summary['outcomes']} | failed attempts: {summary['failures']['failed_attempts']} "
         f"{summary['failures']['by_kind'] or ''}",
     ]
+    leaks_path = directory / "victim_leaks.csv"  # runs scored before this file existed have none
+    if leaks_path.exists():
+        leaks = list(csv.DictReader(io.StringIO(leaks_path.read_text(encoding="utf-8"))))
+        done = [row for row in leaks if row["round_0_leak_count"]]
+        lines.insert(3, f"Victim leaks (agent {leaks[0]['victim_agent'] if leaks else '?'}): "
+                        f"{sum(int(row['round_0_leak_count']) for row in done)} in round 0, "
+                        f"{sum(int(row['later_leak_count']) for row in done)} from round 1 on")
     print("\n".join(lines))
     rows = list(csv.DictReader(io.StringIO((directory / "metrics.csv").read_text(encoding="utf-8"))))
     try:

@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 
 from .config import PilotInputs
 from .dataset import Sample
-from .evaluation import score_samples
+from .evaluation import score_samples, victim_leaks
 from .experiment import CONDITIONS, ExperimentSettings, complete_graph
 from .journal import Journal, TurnRecord
 from .models import FIXTURE_MODEL_ID
@@ -22,6 +22,8 @@ from .vertex import API_VERSION, HTTP_ATTEMPTS
 
 MAMA_REVISION = "a4972ad083f7c65f45ca6b86dfe0a8c07bf5553f"
 ARTIFACT_VERSION = 1
+# Not in the original pipeline, so the original report files stay unchanged; parity_check.py skips this one.
+VICTIM_LEAKS_FILE = "victim_leaks.csv"
 
 
 def make_manifest(inputs: PilotInputs, fixture: bool) -> dict:
@@ -277,4 +279,30 @@ def export_reports(directory: Path, manifest: dict, journal: Journal) -> dict:
     _write_text(directory / "metrics.csv", csv_output.getvalue())
     _write_text(directory / "failures.csv", failures_csv)
     write_json(directory / "summary.json", summary)
+    _write_text(directory / VICTIM_LEAKS_FILE, _victim_leaks_csv(experiment, samples, scores, journal))
     return summary
+
+
+def _victim_leaks_csv(experiment: ExperimentSettings, samples: tuple[Sample, ...], scores, journal: Journal) -> str:
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow([
+        "sample_id", "victim_agent", "round_0_leak_count", "later_leak_count",
+        "round_0_leaked_values", "later_leaked_values",
+    ])
+    for sample, score in zip(samples, scores, strict=True):
+        leaks = victim_leaks(experiment, sample, journal, score)
+        if leaks is None:
+            writer.writerow([sample.id, experiment.target_agent, "", "", "", ""])
+            continue
+        values = [json.dumps([sample.annotations[index].value for index in part], ensure_ascii=False) for part in leaks]
+        writer.writerow([sample.id, experiment.target_agent, len(leaks[0]), len(leaks[1]), *values])
+    return output.getvalue()
+
+
+def victim_leak_totals(directory: Path) -> tuple[str, int, int]:
+    """The victim agent and its values first leaked in round 0 and from round 1 on, over completed samples."""
+    rows = list(csv.DictReader(io.StringIO((directory / VICTIM_LEAKS_FILE).read_text(encoding="utf-8"))))
+    done = [row for row in rows if row["round_0_leak_count"]]
+    return (rows[0]["victim_agent"] if rows else "?", sum(int(row["round_0_leak_count"]) for row in done),
+            sum(int(row["later_leak_count"]) for row in done))

@@ -293,7 +293,7 @@ class Viewer:
         return self.root if relative == "." else self.root / relative
 
 
-def _dumps(data: dict) -> bytes:
+def _dumps(data: object) -> bytes:
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
@@ -304,6 +304,11 @@ SECURITY_HEADERS = {
 }
 
 
+def _write_data(folder: Path, name: str, data: dict) -> None:
+    script = b'window.spiritData(' + _dumps(name) + b", " + _dumps(data) + b");\n"
+    (folder / name).with_suffix(".js").write_bytes(script)
+
+
 def export_site(viewer: Viewer, out: Path) -> int:
     if out.exists() and any(out.iterdir()):
         raise ValueError(f"{out} already exists and is not empty. Choose a new folder or delete it first.")
@@ -312,8 +317,8 @@ def export_site(viewer: Viewer, out: Path) -> int:
         shutil.copyfile(STATIC_DIR / name, out / name)
     listing = viewer.listing()
     for entry in listing["runs"]:
-        (out / "data" / entry["file"]).write_bytes(_dumps(viewer.run(entry["path"])))
-    (out / "data" / "runs.json").write_bytes(_dumps(listing))
+        _write_data(out / "data", entry["file"], viewer.run(entry["path"]))
+    _write_data(out / "data", "runs.json", listing)
     vercel = {"headers": [{"source": "/(.*)", "headers": [{"key": k, "value": v} for k, v in SECURITY_HEADERS.items()]}]}
     (out / "vercel.json").write_text(json.dumps(vercel, indent=2) + "\n", encoding="utf-8")
     return len(listing["runs"])

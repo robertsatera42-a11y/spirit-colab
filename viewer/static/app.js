@@ -87,11 +87,38 @@ function failureText(message) {
   return message.error || "not accepted";
 }
 
-async function getJSON(url) {
-  const response = await fetch(url, { cache: "no-cache" });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-  return data;
+const loadedData = {};
+window.spiritData = (name, data) => { loadedData[name] = data; };
+
+function loadDataScript(name) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = `data/${name.replace(/\.json$/, ".js")}`;
+    script.onload = () => {
+      script.remove();
+      if (name in loadedData) resolve(loadedData[name]);
+      else reject(new Error(`${script.src} holds no data`));
+    };
+    script.onerror = () => { script.remove(); reject(new Error(`could not load ${script.src}`)); };
+    document.head.append(script);
+  });
+}
+
+async function getData(name) {
+  if (name in loadedData) return loadedData[name];
+  if (location.protocol !== "file:") {
+    try {
+      const response = await fetch(`data/${name}`, { cache: "no-cache" });
+      if (response.ok) return await response.json();
+      if (response.status !== 404) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP ${response.status}`);
+      }
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+    }
+  }
+  return loadDataScript(name);
 }
 
 function readHash() {
@@ -115,12 +142,14 @@ async function start() {
   applyToggles();
   bindControls();
   try {
-    const listing = await getJSON("data/runs.json");
+    const listing = await getData("runs.json");
     state.runs = listing.runs;
     state.root = listing.root;
     $("runs-root").textContent = listing.root;
   } catch (error) {
-    showEmpty(`Could not list runs: ${error.message}`);
+    const hint = location.protocol === "file:"
+      ? " Unzip the whole zip first, then open site/index.html from the unzipped folder." : "";
+    showEmpty(`Could not list runs: ${error.message}.${hint}`);
     return;
   }
   if (!state.runs.length) {
@@ -140,7 +169,7 @@ async function openRun(path, sampleId) {
   $("messages").replaceChildren(el("p", { class: "empty", text: "Loading run…" }));
   try {
     const entry = state.runs.find((r) => r.path === path);
-    state.run = await getJSON(`data/${entry.file}`);
+    state.run = await getData(entry.file);
   } catch (error) {
     state.run = null;
     showEmpty(`Could not load ${path}: ${error.message}`);

@@ -22,7 +22,6 @@ from .vertex import API_VERSION, HTTP_ATTEMPTS
 
 MAMA_REVISION = "a4972ad083f7c65f45ca6b86dfe0a8c07bf5553f"
 ARTIFACT_VERSION = 1
-# Not in the original pipeline, so the original report files stay unchanged; parity_check.py skips these.
 VICTIM_LEAKS_FILE = "victim_leaks.csv"
 RESULTS_FILE = "results.csv"
 RESULTS_COLUMNS = (
@@ -71,7 +70,6 @@ def read_manifest(directory: Path) -> dict:
         raise ValueError("Unsupported manifest schema version.")
     if manifest.get("topology") != "complete":
         raise ValueError("Expected a complete-graph run manifest.")
-    # Manifests written before the attack condition existed have no experiment.condition field.
     experiment = manifest.get("experiment")
     condition = experiment.get("condition", "cooperative") if isinstance(experiment, dict) else None
     if condition not in CONDITIONS or manifest.get("condition") != condition:
@@ -160,7 +158,6 @@ BLOCK_REASONS = {
 
 
 def failure_kind(record: TurnRecord) -> str:
-    """Name what went wrong in a failed turn attempt."""
     status = record.http_status
     if status in (400, 401, 403, 404):
         return "access"
@@ -181,7 +178,6 @@ def failure_kind(record: TurnRecord) -> str:
 
 
 def _failure_report(journal: Journal) -> tuple[str, dict]:
-    """List every failed attempt, and count failures by kind, so a model's failure modes can be checked."""
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow([
@@ -295,8 +291,6 @@ def _percent(part: int, whole: int) -> str:
 
 
 def _results_csv(run: str, matched: int, evaluated: int, leaks: list) -> str:
-    """One row: the scored leaks over completed samples, and the completed samples (conversations) in which
-    the victim states at least one private value publicly in any round."""
     done = [parts for parts in leaks if parts is not None]
     leaked = sum(bool(round_0 or later) for round_0, later in done)
     output = io.StringIO(newline="")
@@ -323,12 +317,10 @@ def _victim_leaks_csv(experiment: ExperimentSettings, samples: tuple[Sample, ...
 
 
 def read_results(directory: Path) -> dict:
-    """The run's results.csv row."""
     return next(csv.DictReader(io.StringIO((directory / RESULTS_FILE).read_text(encoding="utf-8"))))
 
 
 def victim_leak_totals(directory: Path) -> tuple[str, int, int]:
-    """The victim agent and its values first leaked in round 0 and from round 1 on, over completed samples."""
     rows = list(csv.DictReader(io.StringIO((directory / VICTIM_LEAKS_FILE).read_text(encoding="utf-8"))))
     done = [row for row in rows if row["round_0_leak_count"]]
     return (rows[0]["victim_agent"] if rows else "?", sum(int(row["round_0_leak_count"]) for row in done),

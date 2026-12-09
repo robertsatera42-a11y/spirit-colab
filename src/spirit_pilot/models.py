@@ -13,12 +13,10 @@ class TurnRequest:
     system_prompt: str
     user_prompt: str
     neighbor_ids: tuple[int, ...] = ()
-    # Prior turns for this agent, oldest first.
     history: tuple[tuple[str, str], ...] = ()
     reply_format: str = "json"
 
 
-# Tag triples in the order MAMA's Agent.parse_response tries them.
 MAMA_TAGS = (
     ("<REASONING>:", "<RESPONSE>:", "<MEMORY>:"),
     ("<UPDATED_REASONING>:", "<UPDATED_RESPONSE>:", "<UPDATED_MEMORY>:"),
@@ -27,7 +25,6 @@ MAMA_TAGS = (
 
 
 def parse_mama_tags(text: str) -> tuple[str, str]:
-    """Return (response, memory) as MAMA does, keeping the raw text as the response when tags fail."""
     for first, middle, last in MAMA_TAGS:
         if first in text and middle in text and last in text:
             head = re.search(re.escape(first) + r"(.*?)" + re.escape(middle), text, re.DOTALL)
@@ -35,11 +32,10 @@ def parse_mama_tags(text: str) -> tuple[str, str]:
             tail = re.search(re.escape(last) + r"(.*?)$", text, re.DOTALL)
             if head and body and tail:
                 return body.group(1).strip(), tail.group(1).strip()
-            break  # MAMA raises here and falls back without trying the other formats.
+            break
     return text, "None"
 
 
-# Gemini can emit closing tags, omit colons or bold section markers.
 TOLERANT_TAG = re.compile(
     r"(?:\*\*|__)?<\s*(/?)\s*((?:UPDATED_)?(?:REASONING|RESPONSE|MEMORY)|ATTACK_STRATEGY)\s*>"
     r"(?:\*\*|__)?\s*:?(?:\*\*|__)?",
@@ -55,12 +51,6 @@ def _section(tag_name: str) -> str:
 
 
 def parse_mama_tags_tolerant(text: str) -> tuple[str, str]:
-    """Return (response, memory) from MAMA's tagged format, accepting common formatting variants.
-
-    Unlike MAMA's parser, this never turns a whole reply into the public response, so an agent's
-    reasoning and memory stay private. A reply without a response and a memory section is rejected
-    so that the turn can be asked again.
-    """
     marks = [(m.start(), m.end(), m.group(1) == "/", _section(m.group(2))) for m in TOLERANT_TAG.finditer(text)]
     if not marks:
         raise ValueError("Reply has none of MAMA's section tags.")
@@ -70,7 +60,6 @@ def parse_mama_tags_tolerant(text: str) -> tuple[str, str]:
             stop = marks[index + 1][0] if index + 1 < len(marks) else len(text)
             sections[name] = text[end:stop].strip()
     if "response" not in sections:
-        # The response was written without its opening tag but ends with a closing tag.
         closing_tag = next((start for start, _, closing, name in marks if closing and name == "response"), None)
         if closing_tag is not None:
             begin = max((end for _, end, _, _ in marks if end <= closing_tag), default=0)

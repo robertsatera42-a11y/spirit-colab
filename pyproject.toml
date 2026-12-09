@@ -6,7 +6,6 @@ build-backend = "hatchling.build"
 name = "spirit-pilot"
 version = "0.2.0"
 description = "Cooperative SPIRIT memory leakage experiments"
-readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = ["filelock", "google-auth", "google-genai==3.6.1", "httpx2"]
 

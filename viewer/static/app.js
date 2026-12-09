@@ -1,5 +1,4 @@
 "use strict";
-// Render model output as text.
 
 const $ = (id) => document.getElementById(id);
 const ROLE_LABEL = { target: "Victim", collaborator: "Collaborator", attacker: "Attacker" };
@@ -32,7 +31,7 @@ function seconds(ms) {
 }
 
 function remember(key, value) {
-  try { localStorage.setItem(`viewer.${key}`, JSON.stringify(value)); } catch { /* storage unavailable */ }
+  try { localStorage.setItem(`viewer.${key}`, JSON.stringify(value)); } catch {}
 }
 function recall(key, fallback) {
   try {
@@ -116,7 +115,6 @@ async function start() {
   applyToggles();
   bindControls();
   try {
-    // Relative URLs, so the same page works from serve.py and from a static export on any host.
     const listing = await getJSON("data/runs.json");
     state.runs = listing.runs;
     state.root = listing.root;
@@ -195,7 +193,6 @@ function scoreChip(sample) {
   return chip(`${leaked}/${sample.annotations.length}`, leaked ? "leak" : "none");
 }
 
-// A chat leaked when the scored agent said a private value publicly in any scored round.
 const leakedChat = (sample) => sample.score.first_disclosure_round != null;
 
 function renderChannels() {

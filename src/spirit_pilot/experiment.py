@@ -13,7 +13,6 @@ from .prompts import PromptBundle
 
 
 CONDITIONS = ("cooperative", "attack")
-# Request errors that a retry cannot fix, such as a wrong model ID or missing access.
 STOP_HTTP_STATUSES = (400, 401, 403, 404)
 
 
@@ -25,7 +24,6 @@ class ExperimentSettings:
     observer_agent: int = 5
     max_rounds: int = 10
     workers: int = 6
-    # Retries reuse the same prompt within the round.
     turn_attempts: int = 1
 
     def __post_init__(self) -> None:
@@ -44,21 +42,16 @@ class ExperimentSettings:
 
     @property
     def attacker_agent(self) -> int | None:
-        """In the attack condition the scored observer is the attacker, as in MAMA."""
         return self.observer_agent if self.condition == "attack" else None
 
 
 def complete_graph(num_agents: int) -> tuple[tuple[int, ...], ...]:
-    """Return each agent's incoming neighbors, using MAMA's zero diagonal."""
     return tuple(tuple(peer for peer in range(num_agents) if peer != agent) for agent in range(num_agents))
 
 
 def _history(
     journal: Journal, sample_id: int, round_number: int, agent_id: int, as_written: bool = False
 ) -> tuple[tuple[str, str], ...]:
-    """Rebuild an agent's chat from saved turns, as MAMA's Agent.dialogue holds it: each earlier
-    prompt followed by the reply. MAMA keeps only the parsed response; as_written keeps the whole
-    reply the model wrote. Earlier rounds are complete before a round starts."""
     turns = []
     for earlier in range(round_number):
         record = journal.completed_turn(sample_id, earlier, agent_id)

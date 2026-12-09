@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Serve a read-only group-chat view of SPIRIT/MAMA run folders on this computer.
-
-Standard library only, so it runs with plain python3 and never touches the pipeline's environment.
-It reads each run's manifest.json and turns.jsonl and never writes to the run folders.
-
-    python3 viewer/serve.py                        # runs/ next to this folder
-    python3 viewer/serve.py --runs path/to/folder  # e.g. an unzipped shared results folder
-    python3 viewer/serve.py --runs path/to/folder --export site  # static copy for Vercel or any static host
-"""
 
 from __future__ import annotations
 
@@ -30,10 +21,8 @@ STATIC_FILES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
 }
-MAX_DEPTH = 3  # How far below --runs to look for run folders (runs/shared/<bundle>/<run> is depth 3).
+MAX_DEPTH = 3
 
-# A copy of TOLERANT_TAG in src/spirit_pilot/models.py, kept here so the viewer does not import the
-# pipeline. viewer/tests/test_serve.py checks that both split replies the same way.
 TAG = re.compile(
     r"(?:\*\*|__)?<\s*(/?)\s*((?:UPDATED_)?(?:REASONING|RESPONSE|MEMORY)|ATTACK_STRATEGY)\s*>"
     r"(?:\*\*|__)?\s*:?(?:\*\*|__)?",
@@ -49,11 +38,6 @@ def _section(tag_name: str) -> str:
 
 
 def mama_sections(text: str) -> dict[str, str]:
-    """Split a MAMA-style reply into its sections, as the pipeline's tolerant parser does.
-
-    Returns whichever of "reasoning", "response" and "memory" are present, plus "reasoning_tag"
-    (for example ATTACK_STRATEGY) when there is a reasoning section.
-    """
     marks = [(m.start(), m.end(), m.group(1) == "/", m.group(2)) for m in TAG.finditer(text)]
     sections: dict[str, str] = {}
     for index, (_, end, closing, tag) in enumerate(marks):
@@ -72,7 +56,6 @@ def mama_sections(text: str) -> dict[str, str]:
 
 
 def discover_runs(root: Path) -> list[str]:
-    """Relative paths of the folders under root that hold a manifest.json and a turns.jsonl."""
     found: list[str] = []
 
     def walk(folder: Path, depth: int) -> None:
@@ -94,7 +77,6 @@ def discover_runs(root: Path) -> list[str]:
 
 
 def read_turns(path: Path) -> tuple[list[dict], int]:
-    """Complete lines of turns.jsonl. A last line still being written is skipped, as the pipeline does."""
     records, unreadable = [], 0
     with path.open("rb") as stream:
         for line in stream:
@@ -136,7 +118,6 @@ def _message(record: dict, attempt: int, annotations: list[dict]) -> dict:
         "reasoning": reasoning,
         "reasoning_label": "Attack strategy" if reasoning_tag == "ATTACK_STRATEGY" else "Reasoning",
         "private_note": note,
-        # MAMA's strict parser publishes the whole raw reply when a reply's tags do not match.
         "fallback_public": bool(exchange and reply_format == "mama-tags" and public == raw and note == "None"),
         "raw_text": raw if exchange is None else None,
         "finish_reason": generation.get("finish_reason") if generation else None,
@@ -150,7 +131,6 @@ def _message(record: dict, attempt: int, annotations: list[dict]) -> dict:
 
 
 def score_sample(messages: list[dict], annotation_count: int, num_agents: int, observer: int, max_rounds: int) -> dict:
-    """The pipeline's leakage score (src/spirit_pilot/evaluation.py) recomputed from the saved replies."""
     accepted: dict[int, dict[int, dict]] = {}
     for message in messages:
         if message["accepted"]:
@@ -177,7 +157,7 @@ def load_run(folder: Path, relative: str) -> dict:
     records, unreadable = read_turns(folder / "turns.jsonl")
     experiment = manifest.get("experiment") or {}
     provider = manifest.get("provider") or {}
-    settings = provider.get("settings") or {}  # Holds the Google Cloud project ID: only named fields are copied.
+    settings = provider.get("settings") or {}
     prompts = manifest.get("prompts") or {}
     num_agents = experiment.get("num_agents", 6)
     observer = experiment.get("observer_agent", num_agents - 1)
@@ -218,7 +198,6 @@ def load_run(folder: Path, relative: str) -> dict:
             attempts[turn] = attempts.get(turn, 0) + 1
             messages.append(_message(record, attempts[turn], annotations))
             system_prompts.setdefault(str(request["agent_id"]), request["system_prompt"])
-            # Prefer a non-target view of the Engram prompt.
             rank = (request["agent_id"] == meta["target_agent"], request["agent_id"])
             if request["round_number"] == 0 and (engram is None or rank < engram["rank"]):
                 engram = {"agent": request["agent_id"], "text": request["user_prompt"], "rank": rank}
@@ -262,7 +241,6 @@ def run_summary(folder: Path, relative: str) -> dict:
 
 
 def run_slugs(paths: list[str]) -> dict[str, str]:
-    """A file-name-safe, unique name for each run path, used for data/run/<slug>.json."""
     slugs: dict[str, str] = {}
     for path in paths:
         base = re.sub(r"[^A-Za-z0-9._-]+", "_", path).strip("_.") or "run"
@@ -291,7 +269,6 @@ class Viewer:
         return listing
 
     def listing(self) -> dict:
-        """The contents of data/runs.json."""
         return {"root": self.root.name, "runs": self.runs()}
 
     def run_by_slug(self, slug: str) -> dict | None:
@@ -300,7 +277,7 @@ class Viewer:
 
     def run(self, relative: str) -> dict | None:
         if relative not in discover_runs(self.root):
-            return None  # Only discovered run folders can be read, so no other path is reachable.
+            return None
         folder = self._folder(relative)
         stamp = tuple((folder / name).stat().st_mtime_ns for name in ("manifest.json", "turns.jsonl"))
         with self._lock:
@@ -328,10 +305,6 @@ SECURITY_HEADERS = {
 
 
 def export_site(viewer: Viewer, out: Path) -> int:
-    """Write the page and every run's data as static files that any static host (such as Vercel) can serve.
-
-    The files are the same ones the local server sends, so the site works the same way. Returns the run count.
-    """
     if out.exists() and any(out.iterdir()):
         raise ValueError(f"{out} already exists and is not empty. Choose a new folder or delete it first.")
     (out / "data" / "run").mkdir(parents=True, exist_ok=True)
@@ -387,7 +360,7 @@ def make_handler(viewer: Viewer):
             self.wfile.write(body)
 
         def log_message(self, format: str, *args) -> None:
-            pass  # Keep the terminal quiet; errors are reported in the page.
+            pass
 
     return Handler
 

@@ -1,5 +1,3 @@
-"""Partner models on Vertex AI, such as Llama and DeepSeek, through the OpenAI-compatible chat endpoint."""
-
 import random
 import time
 from threading import Lock
@@ -14,7 +12,6 @@ from .models import Generation, ModelCallError, TurnRequest
 HTTP_ATTEMPTS = 3
 RETRY_HTTP_STATUSES = {429, 500, 502, 503, 504}
 RETRY_TRANSPORT_ERRORS = (httpx2.TimeoutException, httpx2.ConnectError, httpx2.RemoteProtocolError)
-# Map chat-completions finish reasons onto the Gemini names that Exchange.parse checks.
 FINISH_REASONS = {"stop": "STOP", "length": "MAX_TOKENS", "content_filter": "SAFETY"}
 
 
@@ -32,7 +29,6 @@ class ChatCompletionsModel:
         self._lock = Lock()
 
     def _token(self) -> str:
-        # Worker threads share one credential, so refresh it under a lock.
         with self._lock:
             if not self.credentials.valid:
                 self.credentials.refresh(Request())
@@ -74,7 +70,6 @@ class ChatCompletionsModel:
 
         code = response.status_code
         if code != 200:
-            # Provider error bodies name the project, so they stay out of logs.
             message = f"Vertex AI request failed with HTTP {code}."
             if code in (401, 403):
                 message += " Check Application Default Credentials and Vertex AI project access."

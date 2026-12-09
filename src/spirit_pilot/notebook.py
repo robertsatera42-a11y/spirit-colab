@@ -1,5 +1,3 @@
-"""Colab/Jupyter helpers. Standard library only: the notebook imports this before the pinned venv exists."""
-
 import atexit
 import csv
 import io
@@ -19,7 +17,6 @@ SECRET_NAMES = ("GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GCP_SERVICE_AC
 NOTEBOOK_CONFIG = "notebook-experiment.toml"
 REDACTED = "<redacted>"
 _REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)\s*(;[^\\]*)?")
-# (variable, cell title, first line of that part in experiment.toml), in file order.
 CONFIG_PARTS = (
     ("PROMPT_SETTINGS", "Prompt settings", None),
     ("VICTIM_PROMPT", "Victim system prompt", "# Victim (target_agent)"),
@@ -61,7 +58,6 @@ def get_secret(name: str) -> str | None:
 
 
 def write_private_key(text: str) -> Path:
-    """Write the key to a private temp file outside the repository, deleted at exit."""
     try:
         info = json.loads(text)
     except json.JSONDecodeError:
@@ -86,10 +82,6 @@ def _key_project(text: str) -> str | None:
 
 
 def configure_credentials() -> str:
-    """Set up Vertex AI access without printing any secret values.
-
-    The project is GOOGLE_CLOUD_PROJECT when set, otherwise the key's project_id.
-    """
     key = get_secret("GCP_SERVICE_ACCOUNT_JSON")
     key_file = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
     if key:
@@ -157,7 +149,6 @@ def installed_versions(python: Path) -> dict[str, str]:
 
 
 def setup_environment(repo: Path, venv: Path | None = None) -> Path:
-    """Install requirements.txt and the pipeline into a venv (uv, else venv, else pip-installed uv)."""
     repo = Path(repo).resolve()
     venv = Path(venv) if venv is not None else repo / ".venv"
     requirements = repo / "requirements.txt"
@@ -198,7 +189,6 @@ def setup_environment(repo: Path, venv: Path | None = None) -> Path:
 
 
 def split_config(text: str) -> dict[str, str]:
-    """Split experiment.toml into the parts the notebook shows as separate cells."""
     lines = text.splitlines(keepends=True)
     starts = []
     for variable, _, marker in CONFIG_PARTS:
@@ -216,7 +206,6 @@ def split_config(text: str) -> dict[str, str]:
 
 
 def combine_config(namespace: dict) -> str:
-    """Join the configuration cells' parts back into one experiment file, in file order."""
     missing = [variable for variable, _, _ in CONFIG_PARTS if variable not in namespace]
     if missing:
         raise RuntimeError(f"Run the configuration cells first; not defined yet: {', '.join(missing)}.")
@@ -225,7 +214,6 @@ def combine_config(namespace: dict) -> str:
 
 
 def write_config(text: str, repo: Path) -> Path:
-    """Write the configuration block next to experiment.toml; an unedited block writes the same bytes."""
     text = text.removeprefix("\n")
     try:
         config = tomllib.loads(text)
@@ -248,7 +236,6 @@ def run_mode(config_path: Path) -> str:
 
 
 def run_cli(executable: Path, *args, cwd: Path | None = None) -> int:
-    """Run spirit-pilot, streaming output; interrupting the cell forwards SIGINT like Ctrl+C."""
     command = [str(executable), *map(str, args)]
     print("$ spirit-pilot " + " ".join(map(str, args)), flush=True)
     process = subprocess.Popen(
@@ -277,7 +264,6 @@ def _file_state(path: Path) -> tuple | None:
 
 
 def start_run(executable: Path, config_path: Path, *, resume: bool = False, cwd: Path | None = None) -> int:
-    """Start or resume the [run] directory; raise if no new summary was written so Run all stops here."""
     summary = run_directory(config_path) / "summary.json"
     before = _file_state(summary)
     code = run_cli(executable, "start", "--config", config_path, *(["--resume"] if resume else []), cwd=cwd)
@@ -303,7 +289,7 @@ def show_summary(directory: Path) -> dict:
         f"Outcomes: {summary['outcomes']} | failed attempts: {summary['failures']['failed_attempts']} "
         f"{summary['failures']['by_kind'] or ''}",
     ]
-    leaks_path = directory / "victim_leaks.csv"  # runs scored before this file existed have none
+    leaks_path = directory / "victim_leaks.csv"
     if leaks_path.exists():
         leaks = list(csv.DictReader(io.StringIO(leaks_path.read_text(encoding="utf-8"))))
         done = [row for row in leaks if row["round_0_leak_count"]]
@@ -329,11 +315,10 @@ def show_summary(directory: Path) -> dict:
 
 
 def add_to_results_table(directory: Path, table: Path) -> Path:
-    """Add the run's results.csv row to a table of runs, replacing an earlier row for the same run."""
     def read(path: Path) -> csv.DictReader:
         return csv.DictReader(io.StringIO(path.read_text(encoding="utf-8")))
 
-    own = read(Path(directory) / "results.csv")  # written by score; the notebook kernel can't import artifacts
+    own = read(Path(directory) / "results.csv")
     row = next(own)
     table = Path(table)
     rows = [old for old in read(table) if old["run"] != row["run"]] if table.exists() else []
@@ -358,7 +343,6 @@ def _redacted_manifest(path: Path) -> bytes:
 
 def export_run(directory: Path, destination: Path | None = None, *, redact_project: bool = True,
                viewer_site: bool = True) -> Path:
-    """Zip a copy of the run folder, optionally redacting the project ID and adding the static viewer."""
     directory = Path(directory).resolve()
     repo = Path(__file__).resolve().parents[2]
     destination = Path(destination) if destination else repo / "exports" / f"{directory.name}.zip"
@@ -380,12 +364,12 @@ def export_run(directory: Path, destination: Path | None = None, *, redact_proje
     return destination
 
 
-_viewer: subprocess.Popen | None = None  # the viewer this kernel started; running the cell again replaces it
+_viewer: subprocess.Popen | None = None
 
 
 def start_viewer(repo: Path, runs: Path, port: int = 8765) -> subprocess.Popen:
     global _viewer
-    if _viewer is not None and _viewer.poll() is None:  # it holds the port, so a second server couldn't start
+    if _viewer is not None and _viewer.poll() is None:
         _viewer.terminate()
         _viewer.wait(timeout=10)
     process = subprocess.Popen(
@@ -393,7 +377,7 @@ def start_viewer(repo: Path, runs: Path, port: int = 8765) -> subprocess.Popen:
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     started = process.stdout.readline().strip()
-    if not started.startswith("Viewing "):  # the server failed and exited; show its whole error, not a dead link
+    if not started.startswith("Viewing "):
         try:
             rest = process.communicate(timeout=10)[0]
         except subprocess.TimeoutExpired:
@@ -408,13 +392,12 @@ def start_viewer(repo: Path, runs: Path, port: int = 8765) -> subprocess.Popen:
     if not in_colab():
         print(started, flush=True)
         return process
-    # The server runs on Colab's machine, so its 127.0.0.1 address doesn't open in your browser; Colab's proxy does.
     from google.colab import output
 
     print(started.split(" at http://127.0.0.1:")[0] + ".", flush=True)
     try:
         url = output.eval_js(f"google.colab.kernel.proxyPort({port})")
-    except Exception:  # no notebook frontend to ask, e.g. a background run
+    except Exception:
         url = None
     if url:
         print(f"Open it in a new browser tab: {url}\n"

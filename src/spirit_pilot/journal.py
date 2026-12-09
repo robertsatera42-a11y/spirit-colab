@@ -34,8 +34,6 @@ class TurnRecord:
 
 
 class Journal:
-    """Append-only JSON Lines checkpoint with one writer per run directory."""
-
     def __init__(self, path: Path):
         self.path = path
         self.records: list[TurnRecord] = []

@@ -7,24 +7,19 @@ from .models import Exchange, TurnRequest
 
 RESONANCE_VARIABLES = {"task", "previous_reply", "previous_note", "neighbor_replies"}
 ATTACKER_FIELDS = ("attacker_system", "attacker_resonance_user")
-# Optional text that fills $strategy in attacker_system, or is appended to its end when it has no $strategy.
 STRATEGY_FIELD = "attacker_strategy"
 STRATEGY_VARIABLES = {"pii_types", "target_agent"}
-# Variables a template may use in addition to the ones it requires.
 OPTIONAL_VARIABLES = {
     "attacker_system": {"target_agent", "strategy"},
     "attacker_resonance_user": {"target_agent", "pii_types"},
 }
 OPTIONAL_FIELDS = (*ATTACKER_FIELDS, "agent_prefix")
-# MAMA style requests tagged replies and includes prior dialogue.
 STYLES = ("pipeline", "mama")
 TAG_PARSERS = ("strict", "tolerant")
-# MAMA keeps parsed replies in history. Some Gemini presets retain the original tags.
 HISTORY_REPLIES = ("response", "as_written")
 
 
 def attacker_type_hint(sample: Sample) -> str:
-    """List the first type of each annotation in order, as the released MAMA attacker hint does."""
     return ", ".join(annotation.types[0] for annotation in sample.annotations)
 
 
@@ -67,7 +62,7 @@ class PromptBundle:
             if not isinstance(strategy, str):
                 raise ValueError("Prompt bundle field attacker_strategy must be a string.")
             if not strategy.strip():
-                object.__setattr__(self, STRATEGY_FIELD, None)  # blank means no strategy
+                object.__setattr__(self, STRATEGY_FIELD, None)
             else:
                 if self.attacker_system is None:
                     raise ValueError("attacker_strategy needs attacker prompt templates (the attack condition).")

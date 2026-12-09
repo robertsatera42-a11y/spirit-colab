@@ -173,7 +173,6 @@ def _check_sample_ids(ids) -> list:
 
 
 def resolve_prompts(prompts: dict, condition: str, directory: Path) -> tuple[PromptBundle, bytes]:
-    """Return the run's prompt bundle and the bytes its provenance hash covers."""
     if "file" in prompts:
         if set(prompts) != {"file"}:
             raise ValueError("Use either [prompts] file or inline prompt fields, not both.")

@@ -94,7 +94,6 @@ class VertexModel:
     def generate(self, request: TurnRequest) -> Generation:
         http_options = None
         if self.settings.thinking_level is not None:
-            # Use the documented REST field names for this nested SDK passthrough.
             http_options = types.HttpOptions(extra_body={
                 "generationConfig": {"thinkingConfig": {
                     "includeThoughts": False,

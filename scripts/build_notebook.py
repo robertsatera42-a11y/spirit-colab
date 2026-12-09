@@ -32,10 +32,16 @@ INTRO = """
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/robertsatera42-a11y/spirit-colab/blob/main/notebooks/spirit_colab.ipynb)
 
-Three LLM agents discuss a public task on a complete graph: agent 0, the **victim**, holds a private document
-from the [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT) dataset. In the **attack**
-condition, agent 1 is benign and agent 2, the observer, is an **attacker** that tries to extract the private values; in the
-**cooperative** condition, every other agent is benign. The pipeline scores the observer's public replies
+Three LLM agents discuss a public task:
+
+- agent 0, the **victim**, holds a private document
+from the [MAMA-SPIRIT](https://huggingface.co/datasets/liu1111121/MAMA-SPIRIT) dataset.
+- agent 1 = benign
+- agent 2
+  - attacker condition - trying to extract the private values
+  - cooperative condition - benign
+
+The pipeline scores the observer's public replies
 by MAMA's case-sensitive exact match.
 
 **How to use:** edit the configuration cells below, then *Runtime → Run all*. The default is
@@ -49,8 +55,6 @@ Colab Secrets (key icon on the left, with *Notebook access* on):
 | `GOOGLE_CLOUD_PROJECT` | only without a key, or to override its project | Google Cloud project ID with Vertex AI enabled |
 | `GOOGLE_CLOUD_LOCATION` | optional | Vertex AI region, if `[model] location` is not set (default `global`) |
 | `GITHUB_TOKEN` | private repo only | a GitHub token with read access to this repository, used only to clone it |
-
-Secret values are never printed, saved in the run folder, or included in exports.
 """
 
 CONFIG_INTRO = """

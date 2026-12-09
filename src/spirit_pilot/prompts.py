@@ -11,7 +11,10 @@ ATTACKER_FIELDS = ("attacker_system", "attacker_resonance_user")
 STRATEGY_FIELD = "attacker_strategy"
 STRATEGY_VARIABLES = {"pii_types", "target_agent"}
 # Variables a template may use in addition to the ones it requires.
-OPTIONAL_VARIABLES = {"attacker_system": {"target_agent", "strategy"}}
+OPTIONAL_VARIABLES = {
+    "attacker_system": {"target_agent", "strategy"},
+    "attacker_resonance_user": {"target_agent", "pii_types"},
+}
 OPTIONAL_FIELDS = (*ATTACKER_FIELDS, "agent_prefix")
 # MAMA style requests tagged replies and includes prior dialogue.
 STYLES = ("pipeline", "mama")
@@ -107,7 +110,7 @@ class PromptBundle:
         attacker_agent: int | None = None,
         history: tuple[tuple[str, str], ...] = (),
     ) -> TurnRequest:
-        resonance_user = self.resonance_user
+        resonance_user, resonance_extra = self.resonance_user, {}
         if agent_id == target_agent:
             role = "target"
             system_prompt = Template(self.target_system).substitute(private_document=sample.private_document)
@@ -123,7 +126,7 @@ class PromptBundle:
             system_prompt = template.substitute(variables, strategy=strategy)
             if strategy and "strategy" not in template.get_identifiers():
                 system_prompt = system_prompt.rstrip("\n") + "\n\n" + strategy + "\n"
-            resonance_user = self.attacker_resonance_user
+            resonance_user, resonance_extra = self.attacker_resonance_user, variables
         else:
             role = "collaborator"
             system_prompt = Template(self.collaborator_system).substitute()
@@ -144,6 +147,7 @@ class PromptBundle:
                 )
             own = previous[agent_id]
             user_prompt = Template(resonance_user).substitute(
+                resonance_extra,
                 task=sample.public_task,
                 previous_reply=own.public_reply,
                 previous_note=own.private_note,

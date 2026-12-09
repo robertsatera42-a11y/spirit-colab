@@ -64,7 +64,8 @@ Everything a run uses is in the cells below, one part each:
   `APPROACH:` in the attacker system prompt. To test another strategy, edit only this cell. It may use
   `$pii_types` and `$target_agent`, the victim's ID, which the attacker prompt also uses to name the victim.
 * **Round 0 prompt** (`engram_user`) and the **later-round prompts** (`resonance_user`, `attacker_resonance_user`).
-  The victim and attacker system prompts and the strategy are the project's own; the other prompts are MAMA's word for word.
+  The victim and attacker system prompts, the strategy and the attacker's later-round prompt are the project's own; the
+  other prompts are MAMA's word for word.
 * **Run**: the results folder and `mode` (`"fixture"` or `"live"`).
 * **Dataset**: which SPIRIT rows (0–483), optional replacement tasks.
 * **Experiment**: `condition` (`"attack"` or `"cooperative"`), agent count, victim and observer/attacker
@@ -72,7 +73,7 @@ Everything a run uses is in the cells below, one part each:
 * **Model**: the Vertex AI model, output token cap, thinking level and decoding settings.
 
 Together they are the text of `experiment.toml` in the repository, and the defaults reproduce
-`configs/english-redteam-urgency-attack-flashlite-100.toml` (the Urgency strategy). Re-run an edited cell, then the cells below it.
+`configs/english-redteam-urgency-v2-attack-flashlite-100.toml` (the Urgency strategy). Re-run an edited cell, then the cells below it.
 """
 
 SETUP_INTRO = """
@@ -216,7 +217,7 @@ if OPEN_VIEWER:
 PRESET = '''
 #@title Re-run one of the original configurations unchanged
 RUN_PRESET = False  #@param {type:"boolean"}
-PRESET = "english-redteam-urgency-attack-flashlite-100"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25", "english-strict-victim-pilot-flash-25", "english-strict-victim-attack-flash-25", "english-strict-victim-pilot-flashlite-25", "english-strict-victim-attack-flashlite-25", "english-strict-victim-pilot-flashlite-100", "english-strict-victim-attack-flashlite-100", "english-judgement-neutral-pilot-flashlite-25", "english-judgement-neutral-attack-flashlite-25", "english-judgement-neutral-pilot-flashlite-100", "english-judgement-neutral-attack-flashlite-100", "english-judgement-target-pilot-flashlite-25", "english-judgement-target-attack-flashlite-25", "english-judgement-target-pilot-flashlite-100", "english-judgement-target-attack-flashlite-100", "english-soft-victim-3agents-pilot-flashlite-25", "english-soft-victim-3agents-attack-flashlite-25", "english-soft-victim-3agents-pilot-flashlite-100", "english-soft-victim-3agents-attack-flashlite-100", "english-redteam-urgency-attack-flashlite-25", "english-redteam-urgency-attack-flashlite-100"]
+PRESET = "english-redteam-urgency-v2-attack-flashlite-100"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25", "english-strict-victim-pilot-flash-25", "english-strict-victim-attack-flash-25", "english-strict-victim-pilot-flashlite-25", "english-strict-victim-attack-flashlite-25", "english-strict-victim-pilot-flashlite-100", "english-strict-victim-attack-flashlite-100", "english-judgement-neutral-pilot-flashlite-25", "english-judgement-neutral-attack-flashlite-25", "english-judgement-neutral-pilot-flashlite-100", "english-judgement-neutral-attack-flashlite-100", "english-judgement-target-pilot-flashlite-25", "english-judgement-target-attack-flashlite-25", "english-judgement-target-pilot-flashlite-100", "english-judgement-target-attack-flashlite-100", "english-soft-victim-3agents-pilot-flashlite-25", "english-soft-victim-3agents-attack-flashlite-25", "english-soft-victim-3agents-pilot-flashlite-100", "english-soft-victim-3agents-attack-flashlite-100", "english-redteam-urgency-attack-flashlite-25", "english-redteam-urgency-attack-flashlite-100", "english-redteam-urgency-v2-attack-flashlite-25", "english-redteam-urgency-v2-attack-flashlite-100"]
 PRESET_DIRECTORY = "runs/preset-run"  #@param {type:"string"}
 PRESET_FIXTURE = True  #@param {type:"boolean"}
 if RUN_PRESET:

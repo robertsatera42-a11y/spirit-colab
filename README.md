@@ -19,9 +19,8 @@ This repository is a restructured copy of `multilingual-safety` at commit `ccb43
 
 ## Run on Google Colab
 
-1. Open the notebook in Colab: [open `notebooks/spirit_colab.ipynb` in Colab](https://colab.research.google.com/github/robertsatera42-a11y/spirit-colab/blob/main/notebooks/spirit_colab.ipynb). The repository is private, so Colab asks once to authorize GitHub access.
-2. Add a `GITHUB_TOKEN` Colab secret: a GitHub token with read-only access to this repository, which the setup cell uses to clone it. For a fork or copy elsewhere, change `REPO_URL` in the setup cell.
-3. Edit the configuration cells at the top, then *Runtime → Run all*.
+1. Open the notebook in Colab: [open `notebooks/spirit_colab.ipynb` in Colab](https://colab.research.google.com/github/robertsatera42-a11y/spirit-colab/blob/main/notebooks/spirit_colab.ipynb). The setup cell clones this repository's `main` branch, so every run uses the latest pushed code. While the repository is public it needs no GitHub token; if it is made private, Colab asks once to authorize GitHub access, and the setup cell needs a `GITHUB_TOKEN` secret with read access to clone it. For a fork or copy elsewhere, change `REPO_URL` in the setup cell.
+2. Edit the configuration cells at the top, then *Runtime → Run all*. A runtime that already cloned the code keeps using it: after new commits, choose *Runtime → Disconnect and delete runtime* first.
 
 The default is `mode = "live"` with Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) on Vertex AI, which bills your Google Cloud project. Set `mode = "fixture"` for deterministic offline replies with no credentials and no cost. Live runs need these Colab Secrets (key icon on the left, with *Notebook access* on):
 
@@ -31,6 +30,16 @@ The default is `mode = "live"` with Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lit
 | `GOOGLE_CLOUD_PROJECT` | only without a key, or to override its project | Google Cloud project with Vertex AI enabled |
 | `GOOGLE_CLOUD_LOCATION` | no | Vertex AI region when `[model] location` is not set (default `global`) |
 | `GITHUB_TOKEN` | private repo | Token used only for the clone; it is never written to disk |
+
+### Sharing with other people
+
+Send them the *open in Colab* link above. Each person then:
+
+1. Uses *File → Save a copy in Drive* to keep their own edits. The copy's cells stay as they were saved, while the code is cloned fresh at every run; to pick up changed cells, open the link again. Never use *Save a copy in GitHub*: it overwrites the notebook in the repository, which `scripts/build_notebook.py` generates.
+2. Adds Colab Secrets in their own account (secrets are never copied with a notebook). Rather than sharing a service-account key, the project owner can grant each person's Google account the *Vertex AI User* role (Google Cloud console → IAM → Grant access); they then set only `GOOGLE_CLOUD_PROJECT` to the project ID, and Colab signs them in with their Google account. Their runs bill that project.
+3. Downloads their results: each zip holds the run's `results.csv`, and with *SAVE_TO_DRIVE* their runs collect in `results.csv` in their own Drive folder.
+
+The viewer link the notebook prints works only for the person who ran it, while their session runs; the `site/` folder in a downloaded zip is a copy anyone can host.
 
 ### Sharing without GitHub access
 

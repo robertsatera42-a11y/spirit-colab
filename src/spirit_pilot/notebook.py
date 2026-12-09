@@ -385,9 +385,21 @@ def start_viewer(repo: Path, runs: Path, port: int = 8765) -> subprocess.Popen:
         [sys.executable, str(Path(repo) / "viewer" / "serve.py"), "--runs", str(runs), "--port", str(port)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
-    print(process.stdout.readline().strip(), flush=True)
-    if in_colab():
-        from google.colab import output
+    started = process.stdout.readline().strip()
+    if not in_colab():
+        print(started, flush=True)
+        return process
+    # The server runs on Colab's machine, so its 127.0.0.1 address doesn't open in your browser; Colab's proxy does.
+    from google.colab import output
 
-        output.serve_kernel_port_as_iframe(port, height=800)
+    print(started.split(" at http://127.0.0.1:")[0] + ".", flush=True)
+    try:
+        url = output.eval_js(f"google.colab.kernel.proxyPort({port})")
+    except Exception:  # no notebook frontend to ask, e.g. a background run
+        url = None
+    if url:
+        print(f"Open it in a new browser tab: {url}\n"
+              "The link works only for you, and only while this Colab session runs.", flush=True)
+    output.serve_kernel_port_as_window(port, anchor_text="Open the group-chat viewer in a new tab")
+    output.serve_kernel_port_as_iframe(port, height=800)
     return process

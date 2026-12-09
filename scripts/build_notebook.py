@@ -215,6 +215,10 @@ if nb.in_colab():
 
 EXTRAS_INTRO = """
 ## Extras (optional)
+
+**Browse the conversations as group chats:** tick *OPEN_VIEWER* and run the cell. The viewer shows inside the cell's
+output, and the cell prints a link that opens it in a new browser tab. That link works only for you and only while
+this Colab session runs; to share the conversations, send the downloaded zip, whose `site/` folder is the viewer.
 """
 
 VIEWER = '''

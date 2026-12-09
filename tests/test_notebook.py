@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import socket
 import stat
 import subprocess
 import sys
@@ -391,6 +392,71 @@ class ResultsTableTest(unittest.TestCase):
         (other / "results.csv").write_text((other / "results.csv").read_text().replace("other,3,", "other,4,"))
         rows = self.add(other)
         self.assertEqual([(row["run"], row["leaked_values"]) for row in rows], [("demo", "0"), ("other", "4")])
+
+
+class ViewerTest(unittest.TestCase):
+    """The group-chat viewer cell. In Colab the server runs on Colab's machine, so 127.0.0.1 is the wrong link."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        dataset, config = write_small_experiment(self.root, self)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["start", "--config", str(config), "--dataset", str(dataset)]), 0)
+        with socket.socket() as probe:  # a free port, so the test never meets a viewer already running
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+
+    def start(self, modules: dict) -> str:
+        output = io.StringIO()
+        with patch.dict(sys.modules, modules), redirect_stdout(output):
+            process = nb.start_viewer(ROOT, self.root / "runs", port=self.port)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.terminate)
+        return output.getvalue()
+
+    def colab_output(self, proxy_url: str | Exception) -> types.ModuleType:
+        output = types.ModuleType("google.colab.output")
+        output.calls = []
+
+        def eval_js(script):
+            output.calls.append(("eval_js", script))
+            if isinstance(proxy_url, Exception):
+                raise proxy_url
+            return proxy_url
+
+        output.eval_js = eval_js
+        output.serve_kernel_port_as_window = lambda port, **kwargs: output.calls.append(("window", port))
+        output.serve_kernel_port_as_iframe = lambda port, **kwargs: output.calls.append(("iframe", port))
+        return output
+
+    def in_colab(self, output: types.ModuleType) -> dict:
+        modules = fake_colab({})
+        modules["google.colab"].output = output
+        modules["google.colab.output"] = output
+        return modules
+
+    def test_outside_colab_it_prints_the_local_address(self):
+        with patch.object(nb, "in_colab", return_value=False):
+            printed = self.start({})
+        self.assertIn(f"http://127.0.0.1:{self.port}/", printed)
+
+    def test_in_colab_it_prints_colab_link_instead_of_the_local_address(self):
+        output = self.colab_output("https://8765-abc.colab.example/")
+        printed = self.start(self.in_colab(output))
+        self.assertIn("https://8765-abc.colab.example/", printed)
+        self.assertNotIn("127.0.0.1", printed)
+        self.assertIn(("eval_js", f"google.colab.kernel.proxyPort({self.port})"), output.calls)
+        self.assertIn(("window", self.port), output.calls)
+        self.assertIn(("iframe", self.port), output.calls)
+
+    def test_in_colab_without_a_link_it_still_offers_the_window_and_the_embedded_view(self):
+        output = self.colab_output(RuntimeError("no frontend"))
+        printed = self.start(self.in_colab(output))
+        self.assertNotIn("127.0.0.1", printed)
+        self.assertIn(("window", self.port), output.calls)
+        self.assertIn(("iframe", self.port), output.calls)
 
 
 class ExportTest(unittest.TestCase):

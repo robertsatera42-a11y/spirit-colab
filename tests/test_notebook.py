@@ -414,7 +414,26 @@ class ViewerTest(unittest.TestCase):
             process = nb.start_viewer(ROOT, self.root / "runs", port=self.port)
         self.addCleanup(process.wait)
         self.addCleanup(process.terminate)
+        self.process = process
         return output.getvalue()
+
+    def test_running_the_cell_again_replaces_the_viewer_it_started(self):
+        # The first viewer keeps the port; a second server on it used to crash with "Address already in use".
+        with patch.object(nb, "in_colab", return_value=False):
+            self.start({})
+            first = self.process
+            printed = self.start({})
+        self.assertIn(f"http://127.0.0.1:{self.port}/", printed)
+        self.assertIsNotNone(first.poll())
+        self.assertIsNone(self.process.poll())
+
+    def test_a_viewer_that_cannot_start_raises_its_error_instead_of_showing_a_link(self):
+        with socket.socket() as other:  # the port is held by something the notebook didn't start
+            other.bind(("127.0.0.1", self.port))
+            other.listen()
+            with patch.object(nb, "in_colab", return_value=False), \
+                    self.assertRaisesRegex(RuntimeError, r"(?s)viewer did not start.*Address already in use"):
+                self.start({})
 
     def colab_output(self, proxy_url: str | Exception) -> types.ModuleType:
         output = types.ModuleType("google.colab.output")

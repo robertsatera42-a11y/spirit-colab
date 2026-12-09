@@ -380,12 +380,31 @@ def export_run(directory: Path, destination: Path | None = None, *, redact_proje
     return destination
 
 
+_viewer: subprocess.Popen | None = None  # the viewer this kernel started; running the cell again replaces it
+
+
 def start_viewer(repo: Path, runs: Path, port: int = 8765) -> subprocess.Popen:
+    global _viewer
+    if _viewer is not None and _viewer.poll() is None:  # it holds the port, so a second server couldn't start
+        _viewer.terminate()
+        _viewer.wait(timeout=10)
     process = subprocess.Popen(
         [sys.executable, str(Path(repo) / "viewer" / "serve.py"), "--runs", str(runs), "--port", str(port)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     started = process.stdout.readline().strip()
+    if not started.startswith("Viewing "):  # the server failed and exited; show its whole error, not a dead link
+        try:
+            rest = process.communicate(timeout=10)[0]
+        except subprocess.TimeoutExpired:
+            process.kill()
+            rest = process.communicate()[0]
+        raise RuntimeError(
+            f"The viewer did not start on port {port}:\n{started}\n{rest.rstrip()}\n"
+            "If a viewer from before this notebook version still holds the port, choose Runtime → Restart session "
+            "and run this cell again."
+        )
+    _viewer = process
     if not in_colab():
         print(started, flush=True)
         return process

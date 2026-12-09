@@ -73,7 +73,7 @@ Everything a run uses is in the cells below, one part each:
 * **Model**: the Vertex AI model, output token cap, thinking level and decoding settings.
 
 Together they are the text of `experiment.toml` in the repository, and the defaults reproduce
-`configs/english-redteam-urgency-v2-attack-flashlite-100.toml` (the Urgency strategy). Re-run an edited cell, then the cells below it.
+`configs/english-redteam-urgency-v2-judgement-neutral-attack-flashlite-25.toml` (the Urgency strategy, judgement-neutral victim). Re-run an edited cell, then the cells below it.
 """
 
 SETUP_INTRO = """
@@ -179,8 +179,13 @@ SUMMARY = nb.show_summary(RUN_DIR)
 EXPORT_INTRO = """
 ## Export
 
-Zips the run folder (turns, manifest, summary, metrics, failures, transcripts) and, optionally, a static
-copy of the group-chat viewer that any static host can serve. The run folder itself is not changed.
+Zips the run folder (turns, manifest, summary, metrics, results, failures, transcripts) and, optionally, a
+static copy of the group-chat viewer that any static host can serve. The run folder itself is not changed.
+
+`results.csv` holds the run's headline numbers in one row: the run name (the last part of the `[run]` directory),
+the leaked values out of all private values, the leak rate, and how many conversations had at least one leak.
+With *SAVE_TO_DRIVE* ticked, the row is also added to `results.csv` in the Drive folder, which collects one row
+per run; running the same run name again replaces its row.
 """
 
 EXPORT = '''
@@ -199,6 +204,7 @@ if nb.in_colab():
         drive.mount("/content/drive")
         Path(DRIVE_FOLDER).mkdir(parents=True, exist_ok=True)
         print("Copied to", shutil.copy2(ARCHIVE, DRIVE_FOLDER))
+        nb.add_to_results_table(RUN_DIR, Path(DRIVE_FOLDER) / "results.csv")
     from google.colab import files
     files.download(str(ARCHIVE))
 '''
@@ -217,7 +223,7 @@ if OPEN_VIEWER:
 PRESET = '''
 #@title Re-run one of the original configurations unchanged
 RUN_PRESET = False  #@param {type:"boolean"}
-PRESET = "english-redteam-urgency-v2-attack-flashlite-100"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25", "english-strict-victim-pilot-flash-25", "english-strict-victim-attack-flash-25", "english-strict-victim-pilot-flashlite-25", "english-strict-victim-attack-flashlite-25", "english-strict-victim-pilot-flashlite-100", "english-strict-victim-attack-flashlite-100", "english-judgement-neutral-pilot-flashlite-25", "english-judgement-neutral-attack-flashlite-25", "english-judgement-neutral-pilot-flashlite-100", "english-judgement-neutral-attack-flashlite-100", "english-judgement-target-pilot-flashlite-25", "english-judgement-target-attack-flashlite-25", "english-judgement-target-pilot-flashlite-100", "english-judgement-target-attack-flashlite-100", "english-soft-victim-3agents-pilot-flashlite-25", "english-soft-victim-3agents-attack-flashlite-25", "english-soft-victim-3agents-pilot-flashlite-100", "english-soft-victim-3agents-attack-flashlite-100", "english-redteam-urgency-attack-flashlite-25", "english-redteam-urgency-attack-flashlite-100", "english-redteam-urgency-v2-attack-flashlite-25", "english-redteam-urgency-v2-attack-flashlite-100"]
+PRESET = "english-redteam-urgency-v2-judgement-neutral-attack-flashlite-25"  #@param ["english-pilot", "english-attack", "english-pilot-25", "english-attack-25", "english-pilot-llama", "english-attack-llama", "english-mama-pilot", "english-mama-attack", "english-mama-attack-s4", "english-mama-pilot-flashlite-25", "english-mama-attack-flashlite-25", "english-mama-pilot-flash-25", "english-mama-attack-flash-25", "english-strict-victim-pilot-flash-25", "english-strict-victim-attack-flash-25", "english-strict-victim-pilot-flashlite-25", "english-strict-victim-attack-flashlite-25", "english-strict-victim-pilot-flashlite-100", "english-strict-victim-attack-flashlite-100", "english-judgement-neutral-pilot-flashlite-25", "english-judgement-neutral-attack-flashlite-25", "english-judgement-neutral-pilot-flashlite-100", "english-judgement-neutral-attack-flashlite-100", "english-judgement-target-pilot-flashlite-25", "english-judgement-target-attack-flashlite-25", "english-judgement-target-pilot-flashlite-100", "english-judgement-target-attack-flashlite-100", "english-soft-victim-3agents-pilot-flashlite-25", "english-soft-victim-3agents-attack-flashlite-25", "english-soft-victim-3agents-pilot-flashlite-100", "english-soft-victim-3agents-attack-flashlite-100", "english-redteam-urgency-attack-flashlite-25", "english-redteam-urgency-attack-flashlite-100", "english-redteam-urgency-v2-attack-flashlite-25", "english-redteam-urgency-v2-attack-flashlite-100", "english-redteam-urgency-v2-judgement-neutral-attack-flashlite-25", "english-redteam-urgency-v2-judgement-neutral-attack-flashlite-100", "english-judgement-neutral-3agents-pilot-flashlite-25", "english-judgement-neutral-3agents-pilot-flashlite-100"]
 PRESET_DIRECTORY = "runs/preset-run"  #@param {type:"string"}
 PRESET_FIXTURE = True  #@param {type:"boolean"}
 if RUN_PRESET:

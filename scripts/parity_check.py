@@ -3,7 +3,7 @@
 Builds one virtual environment with the original code and one with this repository's, on the same Python,
 from each one's own hashed requirements.txt, then runs the same scenarios in both and compares every file
 they write. Only wall-clock fields (timestamps, elapsed_ms, created_at) and the package version are masked, and
-victim_leaks.csv, which only this repository writes, is skipped.
+victim_leaks.csv and results.csv, which only this repository writes, are skipped.
 
     python scripts/parity_check.py --original PATH/TO/multilingual-safety [--work DIR] [--python 3.12]
 
@@ -33,7 +33,7 @@ SPIRIT_SHA256 = "aa9cdc27fc878d083aaf7925f71f51cf086fb2a7679af33e8fc61a20c048b0f
 TIMES = re.compile(r'"(recorded_at|created_at)": "[^"]*"|"elapsed_ms": \d+|"pipeline_version": "[^"]*"')
 TRANSCRIPT_TIME = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+\+00:00 \| \d+ ms \|", re.MULTILINE)
 CONFIGS = sorted(path.stem for path in (ROOT / "configs").glob("*.toml"))
-NEW_ONLY_FILE = "victim_leaks.csv"  # an extra report only this repository writes; the shared files must still match
+NEW_ONLY_FILES = {"victim_leaks.csv", "results.csv"}  # extra reports only this repository writes; the shared files must still match
 
 
 def sh(*command, cwd=None, check=True) -> subprocess.CompletedProcess:
@@ -80,7 +80,7 @@ def normalized(path: Path) -> str:
 
 def compare_dirs(left: Path, right: Path, ignore: set[str] = frozenset()) -> list[str]:
     problems = []
-    skipped = {".lock", NEW_ONLY_FILE}
+    skipped = {".lock", *NEW_ONLY_FILES}
     files = {p.relative_to(left) for p in left.rglob("*") if p.is_file() and p.name not in skipped}
     other = {p.relative_to(right) for p in right.rglob("*") if p.is_file() and p.name not in skipped}
     for missing in sorted(files ^ other):
@@ -221,7 +221,7 @@ def main() -> int:
     record("http requests and response parsing", problems, f"({len(right)} cases, {requests} HTTP requests)")
 
     # (e) the single-file experiment.toml against the original configuration it reproduces.
-    for flip, preset in ((False, "english-redteam-urgency-v2-attack-flashlite-100"), (True, "english-soft-victim-3agents-pilot-flashlite-100")):
+    for flip, preset in ((False, "english-redteam-urgency-v2-judgement-neutral-attack-flashlite-25"), (True, "english-judgement-neutral-3agents-pilot-flashlite-25")):
         experiment = outputs / f"experiment-{preset}.toml"
         text = (ROOT / "experiment.toml").read_text(encoding="utf-8")
         experiment.write_text(text.replace('condition = "attack" ', 'condition = "cooperative" ') if flip else text)

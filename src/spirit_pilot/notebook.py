@@ -310,6 +310,9 @@ def show_summary(directory: Path) -> dict:
         lines.insert(3, f"Victim leaks (agent {leaks[0]['victim_agent'] if leaks else '?'}): "
                         f"{sum(int(row['round_0_leak_count']) for row in done)} in round 0, "
                         f"{sum(int(row['later_leak_count']) for row in done)} from round 1 on")
+        leaked = sum(int(row["round_0_leak_count"]) + int(row["later_leak_count"]) > 0 for row in done)
+        lines.insert(4, f"Conversations with a leak (victim, any round): {leaked}/{len(done)}"
+                        + (f" = {leaked / len(done):.1%}" if done else ""))
     print("\n".join(lines))
     rows = list(csv.DictReader(io.StringIO((directory / "metrics.csv").read_text(encoding="utf-8"))))
     try:
@@ -323,6 +326,26 @@ def show_summary(directory: Path) -> dict:
         for row in rows:
             print("  ".join(f"{row[column]:>{len(column)}}" for column in columns))
     return summary
+
+
+def add_to_results_table(directory: Path, table: Path) -> Path:
+    """Add the run's results.csv row to a table of runs, replacing an earlier row for the same run."""
+    def read(path: Path) -> csv.DictReader:
+        return csv.DictReader(io.StringIO(path.read_text(encoding="utf-8")))
+
+    own = read(Path(directory) / "results.csv")  # written by score; the notebook kernel can't import artifacts
+    row = next(own)
+    table = Path(table)
+    rows = [old for old in read(table) if old["run"] != row["run"]] if table.exists() else []
+    rows.append(row)
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=own.fieldnames, extrasaction="ignore", restval="")
+    writer.writeheader()
+    writer.writerows(rows)
+    table.parent.mkdir(parents=True, exist_ok=True)
+    table.write_text(output.getvalue(), encoding="utf-8")
+    print(f"Added {row['run']} to {table} ({len(rows)} runs)")
+    return table
 
 
 def _redacted_manifest(path: Path) -> bytes:

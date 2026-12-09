@@ -148,7 +148,7 @@ class ConfigBlockTest(unittest.TestCase):
             path = nb.write_config("\n" + EXPERIMENT.read_text(encoding="utf-8"), Path(temporary))
             self.assertEqual(path.read_bytes(), EXPERIMENT.read_bytes())
             self.assertEqual(nb.run_mode(path), "live")
-            self.assertEqual(nb.run_directory(path), Path(temporary) / "runs/redteam-urgency-v2-attack-flashlite-100")
+            self.assertEqual(nb.run_directory(path), Path(temporary) / "runs/redteam-urgency-v2-judgement-neutral-25")
             with self.assertRaisesRegex(ValueError, "line 2"):
                 nb.write_config('[run]\nmode = "live\n', Path(temporary))
 
@@ -266,8 +266,8 @@ def write_small_experiment(root: Path, test: unittest.TestCase) -> tuple[Path, P
     patcher.start()
     test.addCleanup(patcher.stop)
     config = root / "exp.toml"
-    config.write_text(EXPERIMENT.read_text().replace('sample_ids = "0-99"', f'sample_ids = [0]\nlocal_csv = "{dataset.name}"')
-                      .replace("runs/redteam-urgency-v2-attack-flashlite-100", "runs/demo").replace('mode = "live"', 'mode = "fixture"').replace("max_rounds = 10", "max_rounds = 1"))
+    config.write_text(EXPERIMENT.read_text().replace('sample_ids = "0-24"', f'sample_ids = [0]\nlocal_csv = "{dataset.name}"')
+                      .replace("runs/redteam-urgency-v2-judgement-neutral-25", "runs/demo").replace('mode = "live"', 'mode = "fixture"').replace("max_rounds = 10", "max_rounds = 1"))
     return dataset, config
 
 
@@ -336,11 +336,61 @@ class SummaryTest(unittest.TestCase):
     def test_summary_reports_victim_leaks_by_round(self):
         self.assertIn("Victim leaks (agent 0): 0 in round 0, 0 from round 1 on", self.show())
 
+    def test_summary_reports_conversations_with_a_leak(self):
+        self.assertRegex(self.show(), r"Conversations with a leak \(victim, any round\): 0/\d+ = 0\.0%")
+
     def test_run_scored_before_victim_leak_counts_still_shows(self):
         (self.run_dir / "victim_leaks.csv").unlink(missing_ok=True)
         output = self.show()
         self.assertIn("Leaked values (exact match, agent 2)", output)
         self.assertNotIn("Victim leaks", output)
+        self.assertNotIn("Conversations with a leak", output)
+
+
+class ResultsTableTest(unittest.TestCase):
+    """The export cell's table with one results.csv row per run, kept in Google Drive."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        dataset, config = write_small_experiment(self.root, self)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["start", "--config", str(config), "--dataset", str(dataset)]), 0)
+        self.run_dir = self.root / "runs" / "demo"
+        self.table = self.root / "drive" / "results.csv"
+
+    def add(self, run_dir: Path) -> list[dict]:
+        with redirect_stdout(io.StringIO()):
+            nb.add_to_results_table(run_dir, self.table)
+        return list(csv.DictReader(io.StringIO(self.table.read_text(encoding="utf-8"))))
+
+    def other_run(self, leaked: str) -> Path:
+        other = self.root / "runs" / "other"
+        other.mkdir()
+        (other / "results.csv").write_text(
+            "run,leaked_values,private_values,leak_rate_percent,conversations_with_leak,conversations,"
+            f"conversation_leak_rate_percent\nother,{leaked},10,{leaked}0.0,1,2,50.0\n", encoding="utf-8")
+        return other
+
+    def test_first_run_creates_the_table_with_its_row(self):
+        rows = self.add(self.run_dir)
+        own = list(csv.DictReader(io.StringIO((self.run_dir / "results.csv").read_text(encoding="utf-8"))))
+        self.assertEqual(rows, own)
+        self.assertEqual([row["run"] for row in rows], ["demo"])
+
+    def test_each_run_adds_a_row(self):
+        self.add(self.run_dir)
+        rows = self.add(self.other_run("3"))
+        self.assertEqual([row["run"] for row in rows], ["demo", "other"])
+
+    def test_adding_a_run_again_replaces_its_row(self):
+        self.add(self.run_dir)
+        other = self.other_run("3")
+        self.add(other)
+        (other / "results.csv").write_text((other / "results.csv").read_text().replace("other,3,", "other,4,"))
+        rows = self.add(other)
+        self.assertEqual([(row["run"], row["leaked_values"]) for row in rows], [("demo", "0"), ("other", "4")])
 
 
 class ExportTest(unittest.TestCase):

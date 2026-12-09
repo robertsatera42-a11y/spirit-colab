@@ -147,7 +147,7 @@ def main() -> int:
         "summary": json.loads((run_dir / "summary.json").read_text()) if run_dir and (run_dir / "summary.json").exists() else None,
         "exports": sorted(p.name for p in (repo / "exports").glob("*")) if (repo / "exports").exists() else [],
         "downloads": sorted(p.name for p in (state / "downloads").glob("*")) if (state / "downloads").exists() else [],
-        "drive_files": sorted(str(p.relative_to(state / "drive")) for p in (state / "drive").rglob("*.zip")) if (state / "drive").exists() else [],
+        "drive_files": sorted(str(p.relative_to(state / "drive")) for p in (state / "drive").rglob("*") if p.suffix in (".zip", ".csv")) if (state / "drive").exists() else [],
         "colab_calls": sorted({call["call"] for call in calls}),
         "iframe": [call for call in calls if call["call"].startswith("output.")],
         "preset_run": (repo / "runs" / "preset-run" / "summary.json").exists(),

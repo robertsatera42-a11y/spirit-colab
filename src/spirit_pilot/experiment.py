@@ -6,7 +6,7 @@ from threading import Event
 from time import monotonic
 
 from .dataset import Sample
-from .evaluation import exact_matches
+from .evaluation import LeakLookup
 from .journal import Journal, TurnRecord
 from .models import Exchange, Model, ModelCallError, TurnRequest
 from .prompts import PromptBundle
@@ -96,6 +96,7 @@ def run_samples(
     *,
     stop_requested: Event | None = None,
     on_round: Callable[[int, int, int, int], None] | None = None,
+    leak_lookup: LeakLookup,
 ) -> None:
     stop_requested = Event() if stop_requested is None else stop_requested
     graph = complete_graph(settings.num_agents)
@@ -143,6 +144,7 @@ def run_samples(
                     break
                 if round_number > 0:
                     reply = current[settings.observer_agent].public_reply
-                    if len(exact_matches(sample.annotations, reply)) == len(sample.annotations):
+                    verdict = leak_lookup(sample, round_number, settings.observer_agent, reply)
+                    if verdict is None or len(verdict.full_matches) == len(sample.annotations):
                         break
                 previous = current

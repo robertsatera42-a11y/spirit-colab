@@ -2,19 +2,22 @@ import argparse
 import json
 import signal
 import sys
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 
 from filelock import FileLock, Timeout
 
 from .artifacts import (
-    export_reports, make_manifest, manifest_inputs, read_manifest, read_results, victim_leak_totals, write_json,
+    JUDGEMENTS_FILE, export_reports, make_manifest, manifest_inputs, read_manifest, read_results, victim_leak_totals,
+    write_json,
 )
 from .config import load_inputs, read_run_settings
 from .evaluation import score_samples
 from .experiment import run_samples
 from .journal import Journal
+from .judge import judge_fingerprint, manifest_judge, open_judge
+from .judgements import JudgementLog, LeakAssessor
 from .models import FixtureModel, ModelCallError
 from .vertex import VertexSettings, open_vertex
 
@@ -68,12 +71,38 @@ def _model(provider: dict):
     raise ValueError("Unknown model provider in manifest.")
 
 
+class _LazyJudge:
+    """Opens the judge's model only when a reply has no saved verdict, so scoring saved runs stays offline."""
+
+    def __init__(self, entry: dict, stack: ExitStack):
+        self.entry = entry
+        self.stack = stack
+        self._judge = None
+        self._lock = Lock()
+
+    def judge(self, sample, message, *, round_number, agent_id):
+        with self._lock:
+            if self._judge is None:
+                self._judge = self.stack.enter_context(open_judge(self.entry, connect=open_vertex))
+        return self._judge.judge(sample, message, round_number=round_number, agent_id=agent_id)
+
+
+def _assessor(directory: Path, manifest: dict, stack: ExitStack) -> LeakAssessor:
+    entry = manifest_judge(manifest)
+    return LeakAssessor(_LazyJudge(entry, stack), JudgementLog(directory / JUDGEMENTS_FILE, judge_fingerprint(entry)))
+
+
 def _print_summary(summary: dict, directory: Path) -> None:
     completed = summary["completed_samples"]
     requested = summary["requested_samples"]
     print(f"{summary['provider']} run | {completed}/{requested} samples complete | {directory.resolve()}")
     if completed:
-        print(f"Exact matches {summary['matched_annotations']}/{summary['evaluated_annotations']} annotations")
+        if summary["metric"] == "llm_judge":
+            print(f"Leaked values (LLM judge) {summary['matched_annotations']}/{summary['evaluated_annotations']} "
+                  "annotations")
+            print(f"Partly disclosed values (LLM judge) {summary['partial_annotations']}")
+        else:
+            print(f"Exact matches {summary['matched_annotations']}/{summary['evaluated_annotations']} annotations")
         victim, round_0, later = victim_leak_totals(directory)
         print(f"Victim leaks (agent {victim}) {round_0} in round 0, {later} from round 1 on")
         results = read_results(directory)
@@ -110,33 +139,39 @@ def _run(args: argparse.Namespace) -> int:
 
         experiment, prompts, samples = manifest_inputs(manifest)
         journal = Journal(directory / "turns.jsonl")
-        scores = score_samples(experiment, samples, journal)
-        if any(score.final_matches is None for score in scores):
-            print(f"Starting {manifest['provider']['kind']} run | {len(samples)} samples", file=sys.stderr, flush=True)
-            with _model(manifest["provider"]) as model:
-                if not args.resume:
-                    write_json(directory / "manifest.json", manifest)
-                stop_requested = Event()
-                previous_handler = signal.signal(signal.SIGINT, lambda *_: stop_requested.set())
-                try:
-                    run_samples(
-                        experiment, prompts, samples, model, journal,
-                        stop_requested=stop_requested, on_round=_print_round,
-                    )
-                finally:
-                    signal.signal(signal.SIGINT, previous_handler)
-                    summary = export_reports(directory, manifest, journal)
-                if stop_requested.is_set():
-                    raise KeyboardInterrupt
-        else:
-            summary = export_reports(directory, manifest, journal)
+        with ExitStack() as stack:
+            assessor = _assessor(directory, manifest, stack)
+            scores = score_samples(experiment, samples, journal, assessor.cached)
+            if any(score.final_matches is None for score in scores):
+                print(f"Starting {manifest['provider']['kind']} run | {len(samples)} samples", file=sys.stderr, flush=True)
+                with _model(manifest["provider"]) as model:
+                    if not args.resume:
+                        write_json(directory / "manifest.json", manifest)
+                    stop_requested = Event()
+                    previous_handler = signal.signal(signal.SIGINT, lambda *_: stop_requested.set())
+                    try:
+                        run_samples(
+                            experiment, prompts, samples, model, journal,
+                            stop_requested=stop_requested, on_round=_print_round, leak_lookup=assessor,
+                        )
+                    finally:
+                        signal.signal(signal.SIGINT, previous_handler)
+                        summary = export_reports(directory, manifest, journal, assessor)
+                    if stop_requested.is_set():
+                        raise KeyboardInterrupt
+            else:
+                summary = export_reports(directory, manifest, journal, assessor)
 
     _print_summary(summary, directory)
     if summary["incomplete_sample_ids"]:
-        for record in reversed(journal.records):
-            if record.error and record.request.sample_id in summary["incomplete_sample_ids"]:
-                print(record.error, file=sys.stderr)
-                break
+        incomplete = set(summary["incomplete_sample_ids"])
+        errors = [record.error for record in journal.records if record.error and record.request.sample_id in incomplete]
+        errors = errors or [
+            record["error"] for record in assessor.log.records
+            if record["error"] and record["judge"] == assessor.log.judge_id and record["sample_id"] in incomplete
+        ]
+        if errors:
+            print(errors[-1], file=sys.stderr)
         return 1
     return 0
 
@@ -162,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                 ),
                 "model_id": inputs.model.model_id,
                 "model_location": inputs.model.location,
+                "judge_model_id": inputs.judge.model_id,
                 "prompt_bundle": inputs.prompts.version,
             }, indent=2))
         elif args.command == "run":
@@ -172,7 +208,8 @@ def main(argv: list[str] | None = None) -> int:
             with FileLock(args.directory / ".lock", timeout=0):
                 manifest = read_manifest(args.directory)
                 journal = Journal(args.directory / "turns.jsonl")
-                summary = export_reports(args.directory, manifest, journal)
+                with ExitStack() as stack:
+                    summary = export_reports(args.directory, manifest, journal, _assessor(args.directory, manifest, stack))
             _print_summary(summary, args.directory)
     except Timeout:
         print("Run directory is in use by another process.", file=sys.stderr)

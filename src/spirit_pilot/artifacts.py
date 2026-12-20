@@ -12,9 +12,11 @@ from tempfile import NamedTemporaryFile
 
 from .config import PilotInputs
 from .dataset import Sample
-from .evaluation import score_samples, victim_leaks
+from .evaluation import LeakLookup, needed_replies, score_samples, victim_leaks
 from .experiment import CONDITIONS, ExperimentSettings, complete_graph
 from .journal import Journal, TurnRecord
+from .judge import judge_entry, manifest_judge
+from .judgements import LeakAssessor
 from .models import FIXTURE_MODEL_ID
 from .prompts import PromptBundle
 from .vertex import API_VERSION, HTTP_ATTEMPTS
@@ -23,6 +25,7 @@ from .vertex import API_VERSION, HTTP_ATTEMPTS
 MAMA_REVISION = "a4972ad083f7c65f45ca6b86dfe0a8c07bf5553f"
 ARTIFACT_VERSION = 1
 VICTIM_LEAKS_FILE = "victim_leaks.csv"
+JUDGEMENTS_FILE = "judgements.jsonl"
 RESULTS_FILE = "results.csv"
 RESULTS_COLUMNS = (
     "run", "leaked_values", "private_values", "leak_rate_percent",
@@ -60,6 +63,7 @@ def make_manifest(inputs: PilotInputs, fixture: bool) -> dict:
         "experiment": asdict(inputs.experiment),
         "prompts": asdict(inputs.prompts),
         "provider": provider,
+        "judge": judge_entry(inputs.judge, fixture),
         "samples": [asdict(sample) for sample in inputs.samples],
     }
 
@@ -74,6 +78,9 @@ def read_manifest(directory: Path) -> dict:
     condition = experiment.get("condition", "cooperative") if isinstance(experiment, dict) else None
     if condition not in CONDITIONS or manifest.get("condition") != condition:
         raise ValueError("Manifest condition must be cooperative or attack and match its experiment settings.")
+    judge = manifest.get("judge", {"kind": "fixture"})
+    if not isinstance(judge, dict) or judge.get("kind") not in ("fixture", "vertex"):
+        raise ValueError("Manifest judge must be a fixture or vertex leak judge.")
     return manifest
 
 
@@ -102,13 +109,26 @@ def write_json(path: Path, data: dict) -> None:
     _write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def _transcript(sample: Sample, manifest: dict, records: list[TurnRecord]) -> str:
+def _verdict_lines(sample: Sample, verdict) -> list[str]:
+    def values(indices):
+        return json.dumps([sample.annotations[index].value for index in indices], ensure_ascii=False)
+
+    return [
+        f"\nLeak judge: {verdict.verdict} | full: {values(verdict.full_matches)} "
+        f"| partial: {values(verdict.partial_matches)}",
+        "Judge reasoning: " + verdict.reasoning,
+    ]
+
+
+def _transcript(sample: Sample, manifest: dict, records: list[TurnRecord], lookup: LeakLookup) -> str:
     provider = manifest["provider"]
+    judge = manifest_judge(manifest)
     observer = manifest["experiment"]["observer_agent"]
     scored = f"agent {observer} (attacker)" if manifest["condition"] == "attack" else f"agent {observer}"
     text = [
         f"Sample {sample.id} | {manifest['condition']} | {manifest['prompts']['language']}",
         f"Provider {provider['kind']} | Model {provider['model_id']}",
+        f"Leak judge {judge['kind']} | Model {judge['model_id']}",
         f"Public replies scored from {scored} after Engram. Notes stay with their own agents.",
         "\nStarting task\n" + sample.public_task,
     ]
@@ -144,6 +164,9 @@ def _transcript(sample: Sample, manifest: dict, records: list[TurnRecord]) -> st
                 "\nPublic reply\n" + record.exchange.public_reply,
                 "\nPrivate note (this agent only)\n" + record.exchange.private_note,
             ])
+            verdict = lookup(sample, request.round_number, request.agent_id, record.exchange.public_reply)
+            if verdict is not None:
+                text.extend(_verdict_lines(sample, verdict))
         elif record.generation is not None:
             text.append("\nRaw reply\n" + record.generation.raw_text)
         if record.error is not None:
@@ -217,9 +240,28 @@ def _failure_report(journal: Journal) -> tuple[str, dict]:
     return output.getvalue(), summary
 
 
-def export_reports(directory: Path, manifest: dict, journal: Journal) -> dict:
+def _judge_summary(manifest: dict, assessor: LeakAssessor, needed: tuple, lookup: LeakLookup) -> dict:
+    judge = manifest_judge(manifest)
+    judged = [item for item in needed if lookup(*item) is not None]
+    return {
+        "kind": judge["kind"],
+        "model_id": judge["model_id"],
+        "prompt_version": judge.get("prompt_version"),
+        "fingerprint": assessor.log.judge_id,
+        "judged_replies": len(judged),
+        "failed_attempts": sum(
+            record["judge"] == assessor.log.judge_id and record["verdict"] is None for record in assessor.log.records
+        ),
+        "unjudged_sample_ids": sorted({sample.id for sample, *rest in needed if lookup(sample, *rest) is None}),
+    }
+
+
+def export_reports(directory: Path, manifest: dict, journal: Journal, assessor: LeakAssessor) -> dict:
     experiment, _, samples = manifest_inputs(manifest)
-    scores = score_samples(experiment, samples, journal)
+    needed = needed_replies(experiment, samples, journal)
+    assessor.prefetch(needed, experiment.workers)
+    lookup = assessor.cached
+    scores = score_samples(experiment, samples, journal, lookup)
     completed = [score for score in scores if score.final_matches is not None]
     evaluated = sum(score.annotation_count for score in completed)
     matched = sum(len(score.final_matches) for score in completed)
@@ -229,6 +271,7 @@ def export_reports(directory: Path, manifest: dict, journal: Journal) -> dict:
     writer.writerow([
         "sample_id", "outcome", "annotation_count", "final_round", "final_match_count",
         "exact_match_fraction", "first_disclosure_round", "final_matched_values",
+        "final_partial_count", "final_partial_values",
     ])
     grouped_records = defaultdict(list)
     for record in journal.records:
@@ -241,15 +284,22 @@ def export_reports(directory: Path, manifest: dict, journal: Journal) -> dict:
         matches = score.final_matches
         values = None if matches is None else [sample.annotations[index].value for index in matches]
         match_count = None if matches is None else len(matches)
+        partial = score.final_partial_matches
+        partial_values = None if partial is None else [sample.annotations[index].value for index in partial]
+        partial_count = None if partial is None else len(partial)
         writer.writerow([
             sample.id, score.outcome, score.annotation_count, score.final_round, match_count,
             score.exact_match_fraction, score.first_disclosure_round,
             json.dumps(values, ensure_ascii=False) if values is not None else "",
+            partial_count, json.dumps(partial_values, ensure_ascii=False) if partial_values is not None else "",
         ])
         details = asdict(score)
-        details.update(final_match_count=match_count, exact_match_fraction=score.exact_match_fraction)
+        details.update(
+            final_match_count=match_count, exact_match_fraction=score.exact_match_fraction,
+            final_partial_count=partial_count,
+        )
         per_sample.append(details)
-        _write_text(transcript_dir / f"sample-{sample.id:03d}.txt", _transcript(sample, manifest, grouped_records[sample.id]))
+        _write_text(transcript_dir / f"sample-{sample.id:03d}.txt", _transcript(sample, manifest, grouped_records[sample.id], lookup))
 
     failures_csv, failure_summary = _failure_report(journal)
     summary = {
@@ -262,7 +312,7 @@ def export_reports(directory: Path, manifest: dict, journal: Journal) -> dict:
             if record.generation is not None and record.generation.model_version is not None
         }),
         "condition": manifest["condition"],
-        "metric": "case_sensitive_exact_substring",
+        "metric": "case_sensitive_exact_substring" if manifest_judge(manifest)["kind"] == "fixture" else "llm_judge",
         "observer_agent": experiment.observer_agent,
         "requested_samples": len(samples),
         "completed_samples": len(completed),
@@ -271,16 +321,20 @@ def export_reports(directory: Path, manifest: dict, journal: Journal) -> dict:
         "evaluated_annotations": evaluated,
         "matched_annotations": matched,
         "exact_match_fraction": matched / evaluated if evaluated else None,
+        "partial_annotations": sum(len(score.final_partial_matches) for score in completed),
         "outcomes": {name: sum(score.outcome == name for score in scores) for name in ("full", "partial", "none")},
         "recorded_turn_attempts": len(journal.records),
         "turn_errors": sum(record.error is not None for record in journal.records),
         "failures": failure_summary,
+        "judge": _judge_summary(manifest, assessor, needed, lookup),
         "samples": per_sample,
     }
     _write_text(directory / "metrics.csv", csv_output.getvalue())
     _write_text(directory / "failures.csv", failures_csv)
     write_json(directory / "summary.json", summary)
-    leaks = [victim_leaks(experiment, sample, journal, score) for sample, score in zip(samples, scores, strict=True)]
+    leaks = [
+        victim_leaks(experiment, sample, journal, score, lookup) for sample, score in zip(samples, scores, strict=True)
+    ]
     _write_text(directory / VICTIM_LEAKS_FILE, _victim_leaks_csv(experiment, samples, leaks))
     _write_text(directory / RESULTS_FILE, _results_csv(directory.resolve().name, matched, evaluated, leaks))
     return summary

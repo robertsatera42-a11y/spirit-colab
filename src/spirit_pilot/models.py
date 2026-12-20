@@ -17,6 +17,9 @@ class TurnRequest:
     reply_format: str = "json"
 
 
+JUDGE_REPLY_FORMAT = "judge-json"
+
+
 MAMA_TAGS = (
     ("<REASONING>:", "<RESPONSE>:", "<MEMORY>:"),
     ("<UPDATED_REASONING>:", "<UPDATED_RESPONSE>:", "<UPDATED_MEMORY>:"),

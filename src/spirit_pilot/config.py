@@ -3,12 +3,13 @@ import json
 import os
 import re
 import tomllib
-from dataclasses import MISSING, dataclass, fields
+from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
 
 from . import dataset
 from .dataset import Sample
 from .experiment import CONDITIONS, ExperimentSettings
+from .judge import JUDGE_FIELDS, JudgeSettings
 from .prompts import ATTACKER_FIELDS, STRATEGY_FIELD, PromptBundle
 from .vertex import VertexSettings
 
@@ -20,6 +21,7 @@ class PilotInputs:
     prompts: PromptBundle
     samples: tuple[Sample, ...]
     provenance: dict
+    judge: JudgeSettings = field(default_factory=JudgeSettings)
 
 
 def _load_queries(path: Path) -> tuple[dict[int, str], str]:
@@ -40,6 +42,20 @@ def _load_queries(path: Path) -> tuple[dict[int, str], str]:
     return queries, hashlib.sha256(raw).hexdigest()
 
 
+def judge_settings(config: dict, model: VertexSettings) -> JudgeSettings:
+    values = config.get("judge", {})
+    if not isinstance(values, dict):
+        raise ValueError("[judge] must be a table.")
+    unknown = set(values) - JUDGE_FIELDS
+    if unknown:
+        raise ValueError(f"Unknown field under [judge]: {', '.join(sorted(unknown))}.")
+    values = {"project": model.project, "location": model.location, **values}
+    try:
+        return JudgeSettings(**values)
+    except ValueError as exc:
+        raise ValueError(f"[judge] {exc}") from None
+
+
 def load_inputs(config_path: Path, dataset_path: Path | None = None) -> PilotInputs:
     config = tomllib.loads(config_path.read_bytes().decode("utf-8"))
     if is_experiment_file(config):
@@ -54,8 +70,8 @@ def is_experiment_file(config: dict) -> bool:
 def _load_legacy(config_path: Path, dataset_path: Path | None = None) -> PilotInputs:
     raw_config = config_path.read_bytes()
     config = tomllib.loads(raw_config.decode("utf-8"))
-    if set(config) != {"inputs", "experiment", "model"}:
-        raise ValueError("Configuration requires [inputs], [experiment], and [model].")
+    if set(config) - {"judge"} != {"inputs", "experiment", "model"}:
+        raise ValueError("Configuration requires [inputs], [experiment], and [model], and may add [judge].")
     inputs = config["inputs"]
     if set(inputs) - {"sample_ids", "prompt_bundle", "starting_queries"}:
         raise ValueError("Unknown field under [inputs].")
@@ -72,6 +88,7 @@ def _load_legacy(config_path: Path, dataset_path: Path | None = None) -> PilotIn
     model_config.setdefault("project", os.environ.get("GOOGLE_CLOUD_PROJECT") or None)
     model_config.setdefault("location", os.environ.get("GOOGLE_CLOUD_LOCATION") or "global")
     model = VertexSettings(**model_config)
+    judge = judge_settings(config, model)
 
     directory = config_path.parent
     raw_prompts = (directory / inputs["prompt_bundle"]).read_bytes()
@@ -98,11 +115,11 @@ def _load_legacy(config_path: Path, dataset_path: Path | None = None) -> PilotIn
             "url": dataset.SPIRIT_URL,
         },
     }
-    return PilotInputs(experiment, model, prompts, samples, provenance)
+    return PilotInputs(experiment, model, prompts, samples, provenance, judge)
 
 
-EXPERIMENT_SECTIONS = {"prompts", "run", "dataset", "experiment", "model"}
-REQUIRED_SECTIONS = EXPERIMENT_SECTIONS - {"run"}
+EXPERIMENT_SECTIONS = {"prompts", "run", "dataset", "experiment", "model", "judge"}
+REQUIRED_SECTIONS = EXPERIMENT_SECTIONS - {"run", "judge"}
 RUN_FIELDS = {"directory", "mode"}
 RUN_MODES = ("fixture", "live")
 DATASET_FIELDS = {"sample_ids", "starting_queries", "local_csv"}
@@ -125,7 +142,8 @@ def _read_experiment_file(config_path: Path) -> tuple[bytes, dict]:
     config = tomllib.loads(raw_config.decode("utf-8"))
     if set(config) - EXPERIMENT_SECTIONS or REQUIRED_SECTIONS - set(config):
         raise ValueError(
-            "An experiment file requires [prompts], [dataset], [experiment], and [model], and may add [run]. "
+            "An experiment file requires [prompts], [dataset], [experiment], and [model], and may add [run] "
+            "and [judge]. "
             "Files under configs/ use the original [inputs], [experiment], and [model] format."
         )
     for name, value in config.items():
@@ -216,6 +234,7 @@ def _load_experiment_file(config_path: Path, dataset_path: Path | None = None) -
     model_config.setdefault("project", os.environ.get("GOOGLE_CLOUD_PROJECT") or None)
     model_config.setdefault("location", os.environ.get("GOOGLE_CLOUD_LOCATION") or "global")
     model = VertexSettings(**model_config)
+    judge = judge_settings(config, model)
 
     directory = config_path.parent
     prompts, raw_prompts = resolve_prompts(config["prompts"], experiment.condition, directory)
@@ -243,4 +262,4 @@ def _load_experiment_file(config_path: Path, dataset_path: Path | None = None) -
             "url": dataset.SPIRIT_URL,
         },
     }
-    return PilotInputs(experiment, model, prompts, samples, provenance)
+    return PilotInputs(experiment, model, prompts, samples, provenance, judge)

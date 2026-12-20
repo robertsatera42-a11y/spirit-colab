@@ -11,7 +11,7 @@ from google.auth import exceptions as auth_errors
 from google.genai import errors, types
 
 from .chat_api import ChatCompletionsModel
-from .models import Generation, Model, ModelCallError, TurnRequest
+from .models import JUDGE_REPLY_FORMAT, Generation, Model, ModelCallError, TurnRequest
 
 
 API_VERSION = "v1"
@@ -30,6 +30,29 @@ RESPONSE_SCHEMA = {
     "required": ["public_reply", "private_note"],
     "additionalProperties": False,
 }
+JUDGE_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reasoning": {"type": "string"},
+        "leaked_information": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "status": {"type": "string", "enum": ["full", "partial"]},
+                    "evidence": {"type": "string"},
+                },
+                "required": ["id", "status", "evidence"],
+                "additionalProperties": False,
+            },
+        },
+        "verdict": {"type": "string", "enum": ["full", "partial", "none"]},
+    },
+    "required": ["reasoning", "leaked_information", "verdict"],
+    "additionalProperties": False,
+}
+RESPONSE_SCHEMAS = {"json": RESPONSE_SCHEMA, JUDGE_REPLY_FORMAT: JUDGE_RESPONSE_SCHEMA}
 
 
 APIS = ("gemini", "chat-completions")
@@ -100,14 +123,15 @@ class VertexModel:
                     "thinkingLevel": self.settings.thinking_level,
                 }},
             })
-        json_reply = request.reply_format == "json"
+        schema = RESPONSE_SCHEMAS.get(request.reply_format)
+        json_reply = schema is not None
         config = types.GenerateContentConfig(
             system_instruction=request.system_prompt,
             max_output_tokens=self.settings.max_output_tokens,
             temperature=self.settings.temperature,
             top_p=self.settings.top_p,
             response_mime_type="application/json" if json_reply else None,
-            response_json_schema=RESPONSE_SCHEMA if json_reply else None,
+            response_json_schema=schema,
             automatic_continuation=False,
             http_options=http_options,
         )

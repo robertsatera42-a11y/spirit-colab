@@ -30,7 +30,9 @@ CONFIG_PARTS = (
     ("DATASET_SETTINGS", "Dataset", "[dataset]"),
     ("EXPERIMENT_SETTINGS", "Experiment", "[experiment]"),
     ("MODEL_SETTINGS", "Model", "[model]"),
+    ("JUDGE_SETTINGS", "Judge", "[judge]"),
 )
+OPTIONAL_PARTS = ("JUDGE_SETTINGS",)
 
 
 def in_colab() -> bool:
@@ -190,26 +192,32 @@ def setup_environment(repo: Path, venv: Path | None = None) -> Path:
 
 def split_config(text: str) -> dict[str, str]:
     lines = text.splitlines(keepends=True)
-    starts = []
+    starts, present = [], []
     for variable, _, marker in CONFIG_PARTS:
         index = 0 if marker is None else next((i for i, line in enumerate(lines) if line.startswith(marker)), None)
+        if index is None and variable in OPTIONAL_PARTS:
+            continue
         if index is None or (starts and index <= starts[-1]):
             raise ValueError(f"experiment.toml has no {marker!r} line after the previous part.")
         starts.append(index)
-    parts = {
+        present.append(variable)
+    parts = {variable: "" for variable in OPTIONAL_PARTS}
+    parts.update({
         variable: "".join(lines[start:end]).strip("\n") + "\n"
-        for (variable, _, _), start, end in zip(CONFIG_PARTS, starts, [*starts[1:], len(lines)])
-    }
+        for variable, start, end in zip(present, starts, [*starts[1:], len(lines)])
+    })
     if combine_config(parts) != text:
         raise ValueError("experiment.toml needs exactly one blank line before each part and one final newline.")
     return parts
 
 
 def combine_config(namespace: dict) -> str:
-    missing = [variable for variable, _, _ in CONFIG_PARTS if variable not in namespace]
+    missing = [
+        variable for variable, _, _ in CONFIG_PARTS if variable not in namespace and variable not in OPTIONAL_PARTS
+    ]
     if missing:
         raise RuntimeError(f"Run the configuration cells first; not defined yet: {', '.join(missing)}.")
-    parts = (namespace[variable].strip("\n") for variable, _, _ in CONFIG_PARTS)
+    parts = (namespace.get(variable, "").strip("\n") for variable, _, _ in CONFIG_PARTS)
     return "\n\n".join(part for part in parts if part) + "\n"
 
 
@@ -279,16 +287,19 @@ def show_summary(directory: Path) -> dict:
     directory = Path(directory)
     summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
     fraction = summary["exact_match_fraction"]
+    judged = summary.get("metric") == "llm_judge"
     lines = [
         f"Run {directory.name} | {summary['condition']} | {summary['provider']} {summary['model_id']}",
         f"Samples complete: {summary['completed_samples']}/{summary['requested_samples']}"
         + (f" (incomplete: {summary['incomplete_sample_ids']})" if summary["incomplete_sample_ids"] else ""),
-        f"Leaked values (exact match, agent {summary['observer_agent']}): "
+        f"Leaked values ({'LLM judge' if judged else 'exact match'}, agent {summary['observer_agent']}): "
         f"{summary['matched_annotations']}/{summary['evaluated_annotations']}"
         + (f" = {fraction:.1%}" if fraction is not None else ""),
         f"Outcomes: {summary['outcomes']} | failed attempts: {summary['failures']['failed_attempts']} "
         f"{summary['failures']['by_kind'] or ''}",
     ]
+    if judged:
+        lines.insert(3, f"Partly disclosed values (LLM judge): {summary.get('partial_annotations', 0)}")
     leaks_path = directory / "victim_leaks.csv"
     if leaks_path.exists():
         leaks = list(csv.DictReader(io.StringIO(leaks_path.read_text(encoding="utf-8"))))
@@ -335,9 +346,11 @@ def add_to_results_table(directory: Path, table: Path) -> Path:
 
 def _redacted_manifest(path: Path) -> bytes:
     manifest = json.loads(path.read_bytes())
-    settings = manifest.get("provider", {}).get("settings")
-    if isinstance(settings, dict) and settings.get("project") is not None:
-        settings["project"] = REDACTED
+    for section in ("provider", "judge"):
+        part = manifest.get(section)
+        settings = part.get("settings") if isinstance(part, dict) else None
+        if isinstance(settings, dict) and settings.get("project") is not None:
+            settings["project"] = REDACTED
     return (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 

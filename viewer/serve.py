@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -89,12 +90,53 @@ def read_turns(path: Path) -> tuple[list[dict], int]:
     return records, unreadable
 
 
+def read_verdicts(folder: Path) -> dict[tuple, dict]:
+    path = folder / "judgements.jsonl"
+    if not path.is_file():
+        return {}
+    try:
+        fingerprint = json.loads((folder / "summary.json").read_bytes())["judge"]["fingerprint"]
+    except (OSError, ValueError, KeyError, TypeError):
+        fingerprint = None
+    verdicts: dict[tuple, dict] = {}
+    for record in read_turns(path)[0]:
+        try:
+            if record["verdict"] is None or (fingerprint is not None and record["judge"] != fingerprint):
+                continue
+            key = (record["sample_id"], record["round_number"], record["agent_id"], record["reply_sha256"])
+        except (KeyError, TypeError):
+            continue
+        verdicts.setdefault(key, record["verdict"])
+    return verdicts
+
+
+def _leaks(request: dict, public: str | None, annotations: list[dict], verdicts: dict) -> dict:
+    verdict = None
+    if public is not None:
+        digest = hashlib.sha256(public.encode("utf-8")).hexdigest()
+        verdict = verdicts.get((request["sample_id"], request["round_number"], request["agent_id"], digest))
+    if verdict is not None:
+        items = verdict.get("leaked") or []
+        return {
+            "leaked": sorted(item["index"] for item in items if item.get("status") == "full"),
+            "partially_leaked": sorted(item["index"] for item in items if item.get("status") == "partial"),
+            "leak_source": "judge",
+            "leak_reasoning": verdict.get("reasoning"),
+        }
+    return {
+        "leaked": [i for i, a in enumerate(annotations) if public is not None and a["value"] in public],
+        "partially_leaked": [],
+        "leak_source": "exact" if public is not None else None,
+        "leak_reasoning": None,
+    }
+
+
 def _tokens(usage: dict | None) -> tuple[int | None, int | None]:
     usage = usage or {}
     return usage.get("candidates_token_count", usage.get("completion_tokens")), usage.get("thoughts_token_count")
 
 
-def _message(record: dict, attempt: int, annotations: list[dict]) -> dict:
+def _message(record: dict, attempt: int, annotations: list[dict], verdicts: dict) -> dict:
     request, generation, exchange = record["request"], record.get("generation"), record.get("exchange")
     reply_format = request.get("reply_format", "json")
     raw = generation.get("raw_text") if generation else None
@@ -126,7 +168,7 @@ def _message(record: dict, attempt: int, annotations: list[dict]) -> dict:
         "thinking_tokens": thinking_tokens,
         "error": record.get("error"),
         "http_status": record.get("http_status"),
-        "leaked": [i for i, a in enumerate(annotations) if public is not None and a["value"] in public],
+        **_leaks(request, public, annotations, verdicts),
     }
 
 
@@ -155,6 +197,7 @@ def score_sample(messages: list[dict], annotation_count: int, num_agents: int, o
 def load_run(folder: Path, relative: str) -> dict:
     manifest = json.loads((folder / "manifest.json").read_bytes())
     records, unreadable = read_turns(folder / "turns.jsonl")
+    verdicts = read_verdicts(folder)
     experiment = manifest.get("experiment") or {}
     provider = manifest.get("provider") or {}
     settings = provider.get("settings") or {}
@@ -196,7 +239,7 @@ def load_run(folder: Path, relative: str) -> dict:
             request = record["request"]
             turn = (request["round_number"], request["agent_id"])
             attempts[turn] = attempts.get(turn, 0) + 1
-            messages.append(_message(record, attempts[turn], annotations))
+            messages.append(_message(record, attempts[turn], annotations, verdicts))
             system_prompts.setdefault(str(request["agent_id"]), request["system_prompt"])
             rank = (request["agent_id"] == meta["target_agent"], request["agent_id"])
             if request["round_number"] == 0 and (engram is None or rank < engram["rank"]):
@@ -279,7 +322,10 @@ class Viewer:
         if relative not in discover_runs(self.root):
             return None
         folder = self._folder(relative)
-        stamp = tuple((folder / name).stat().st_mtime_ns for name in ("manifest.json", "turns.jsonl"))
+        stamp = tuple(
+            (folder / name).stat().st_mtime_ns if (folder / name).is_file() else None
+            for name in ("manifest.json", "turns.jsonl", "judgements.jsonl", "summary.json")
+        )
         with self._lock:
             cached = self._cache.get(relative)
             if cached and cached[0] == stamp:

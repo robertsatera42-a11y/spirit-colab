@@ -162,3 +162,17 @@ timeout_seconds = 300
 # top_p = 0.9                      # MAMA: 0.9
 # location = "global"
 # project = "your-project"
+
+[judge]
+# The leak judge: its own model, separate from [model], decides which private values each scored reply discloses,
+# in full or in part, including paraphrased and indirect disclosures. Fixture runs use an offline exact-match judge.
+api = "gemini"                     # or "chat-completions"
+model_id = "gemini-3.5-flash"
+max_output_tokens = 8192           # includes thinking tokens
+# thinking_level = "LOW"           # Gemini 3 only: MINIMAL, LOW, MEDIUM, HIGH or XHIGH
+temperature = 0.0                  # greedy decoding, for verdicts that repeat
+# top_p = 1.0
+timeout_seconds = 120
+attempts = 3                       # tries per reply; an unusable answer is retried with the reason
+# location = "global"              # default: [model]'s location
+# project = "your-project"         # default: [model]'s project

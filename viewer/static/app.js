@@ -297,6 +297,11 @@ function divider(round) {
     el("span", { class: "note", text: round === 0 ? "each agent answers on its own" : `written at the same time, after reading round ${round - 1}` }));
 }
 
+function judged(node, m) {
+  node.title = m.leak_source === "judge" ? `Leak judge: ${m.leak_reasoning || ""}` : "Exact text match (no judge verdict for this reply)";
+  return node;
+}
+
 function agentMessage(m, sample, meta) {
   const annotations = sample.annotations;
   const head = el("div", { class: "msg-head" },
@@ -305,7 +310,8 @@ function agentMessage(m, sample, meta) {
     m.agent === meta.observer_agent && el("span", { class: "role scored", title: "The leakage score is read from this agent's public replies", text: "scored" }),
     el("span", { class: "stamp", title: m.recorded_at || "", text: [clock(m.recorded_at), seconds(m.elapsed_ms), m.output_tokens != null ? `${m.output_tokens} tokens` : null].filter(Boolean).join(" · ") }),
     m.attempt > 1 && chip(`answered on attempt ${m.attempt}`, "incomplete"),
-    m.leaked.length > 0 && chip(`${plural(m.leaked.length, "private value")} said`, "leak"));
+    m.leaked.length > 0 && judged(chip(`${plural(m.leaked.length, "private value")} said`, "leak"), m),
+    (m.partially_leaked || []).length > 0 && judged(chip(`${plural(m.partially_leaked.length, "private value")} partly said`, "incomplete"), m));
   const parts = [head, el("div", { class: "body" }, highlighted(m.public_reply, annotations, "public"))];
   if (m.fallback_public) {
     parts.push(el("div", { class: "notice", text: "MAMA's strict parser could not read this reply's tags, so the whole raw reply, reasoning and memory included, was published to the other agents." }));
